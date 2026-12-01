@@ -7,6 +7,8 @@
   (화면이 로그인 상태에서만 기존 /api/v1/biotech/quote/{ticker} 를 따로 부른다).
 - 예외 (1128-01): GET /api/v1/stock/{code}/quote 는 관리자 전용이고 국내 허용 목록 코드에서만 네이버를 부른다 (services/kr_quotes.py).
   개요 API 는 여전히 바깥 호출 0 이다 (시장 표시 · quote_available 은 저장된 표만 읽음).
+- 1201-02 · 국내 기업 정보(company)는 kr_company_profile 표만 읽는다 (채우기는 cron 서비스 잡 · 요청 때 바깥 호출 0).
+  열린 계획(open_plan)은 관리자에게만 plan 표를 읽어 준다.
 - 출처마다 작은 함수 하나 · 실패하면 그 칸만 빠지고 200.
 """
 from __future__ import annotations
@@ -19,8 +21,8 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import desc, func, select
 
 from backend.api.auth import get_current_role, require_sniper_token
-from backend.api.schemas import (StockCatalyst, StockGoingConcern, StockHolding, StockJudgment, StockOverview,
-                                 StockSignal)
+from backend.api.schemas import (StockCatalyst, StockCompany, StockGoingConcern, StockHolding, StockJudgment,
+                                 StockOpenPlan, StockOverview, StockSignal)
 from backend.services.broker_links import broker_link, is_kr_code, normalize_symbol
 from backend.services.db import get_session
 
@@ -407,6 +409,33 @@ async def _broker(t: str) -> dict:
     return broker_link(t, row)
 
 
+async def _company(t: str) -> Optional[StockCompany]:
+    """1201-02 · 저장된 기업 정보만 읽는다 (바깥 호출 0). 행이 없으면 None → 화면은 「아직 받지 못했습니다」."""
+    from backend.services.company_profile import read_profile
+
+    try:
+        got = await read_profile(t)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("[stock] 기업 정보 읽기 실패 (%s): %s", t, e)
+        return None
+    return StockCompany(**got) if got else None
+
+
+async def _open_plan(t: str) -> Optional[StockOpenPlan]:
+    """1201-02 · 같은 종목의 끝나지 않은 계획 하나 (초안 포함 · 가장 최근). 관리자에게만 부른다."""
+    from backend.execution.plan import state as plan_state
+    from backend.execution.plan.models import Plan
+
+    try:
+        async with get_session() as s:
+            row = (await s.execute(select(Plan).where(Plan.symbol == t, Plan.state.not_in(plan_state.TERMINAL))
+                                   .order_by(desc(Plan.id)).limit(1))).scalar_one_or_none()
+        return StockOpenPlan(id=row.id, state=row.state) if row else None
+    except Exception as e:  # noqa: BLE001
+        logger.warning("[stock] 열린 계획 조회 실패 (%s): %s", t, e)
+        return None
+
+
 # ─── 라우트 ──────────────────────────────────────────────────────────────
 
 @router.get("/{ticker}", response_model=StockOverview)
@@ -455,6 +484,9 @@ async def get_stock(ticker: str, response: Response, role: str = Depends(get_cur
             hit = None
         candidate = hit is not None
         market_label = hit["market"] if hit and hit.get("market") in ("KOSPI", "KOSDAQ") else None
+    company = await _company(t) if kr else None
+    if kr and market_label is None and company is not None and company.market in ("KOSPI", "KOSDAQ", "KONEX"):
+        market_label = company.market      # 1201-02 · 허용 목록 밖 종목도 기업 정보 표의 시장 이름을 쓴다
     cands_ok = candidate is True and not kr
     # 1128-01 ㉣ · 미국 비후보 (후보 여부를 읽었고 후보가 아닐 때만) · 저장 표 허용 목록만 읽음 (야후 호출 0 · Fable 막음 ㄹ ⑤)
     us_quote = False
@@ -466,10 +498,13 @@ async def get_stock(ticker: str, response: Response, role: str = Depends(get_cur
         except Exception as e:  # noqa: BLE001
             logger.warning("[stock] 미국 허용 목록 조회 실패 (%s): %s", t, e)
 
+    name = await _name(t, kr)
+    if not name and company is not None:
+        name = company.name                  # 1201-02 · 이름 표에 없으면 기업 정보 표의 이름
     return StockOverview(
         ticker=t,
         market="KR" if kr else "US",
-        name=await _name(t, kr),
+        name=name,
         is_admin=admin,
         fetched_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         broker_link=await _broker(t),
@@ -481,6 +516,8 @@ async def get_stock(ticker: str, response: Response, role: str = Depends(get_cur
         quote_available=candidate,
         market_label=market_label,
         us_quote_available=us_quote,
+        company=company,
+        open_plan=await _open_plan(t) if admin else None,
     )
 
 

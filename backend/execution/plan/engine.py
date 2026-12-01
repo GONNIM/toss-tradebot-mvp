@@ -35,6 +35,14 @@ logger = logging.getLogger(__name__)
 PRE_HOLD_STATES = (state.APPROVED, state.ENTRY_ARMED, state.ENTRY_RETRY, state.ADOPT_PENDING)
 
 SELL_EXPIRE_DAYS = 90            # 매도 다리 만료 = 등록일 + 90일 (6-1)
+KR_APPROVAL_BLOCK = "국내 종목 계획은 아직 승인할 수 없습니다 · 계획 실행기는 지금 미국 종목만 주문합니다 (초안으로 보관만 됩니다)"
+
+
+def is_kr_symbol(symbol: str) -> bool:
+    """국내 종목 코드 (영문 대문자 · 숫자 6자 · 숫자 하나 이상 · 종목 화면 broker_links.is_kr_code 와 같은 기준 · 0000J0 같은 새 코드 포함)."""
+    from backend.services.broker_links import is_kr_code
+
+    return is_kr_code((symbol or "").strip().upper())
 EXPIRE_EXTEND_BELOW_DAYS = 10    # 남은 기간이 10일 아래면 같은 값으로 수정해 연장
 MAX_REJECT_LOOPS = 3             # 같은 다리 거절 · 다시 걸기 3번 → HALTED (6-1)
 MAX_LEG_ERRORS = 3               # 같은 다리 오류 3번 → HALTED (9절)
@@ -270,6 +278,10 @@ class PlanEngine:
 
         if plan.state != state.DRAFT:
             return "초안만 승인할 수 있습니다"
+        if is_kr_symbol(plan.symbol):
+            # 1201-02 · 종목 화면 「새 계획으로」 가 국내 초안을 만들 수 있다. 실행기는 미국 전용(달러 상한 · 미국 장 시간 · 미국 휴장일)이라
+            # 국내 초안은 보관만 하고 승인을 막는다 (주문으로 이어지지 않게 · 실행기를 국내로 넓히는 일은 따로)
+            return KR_APPROVAL_BLOCK
         if await sizing.open_plan_exists(s, plan.symbol, plan.id):
             return "같은 종목에 열린 계획이 이미 있습니다"
         p = params_of(plan)
