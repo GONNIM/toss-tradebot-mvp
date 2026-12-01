@@ -179,10 +179,16 @@ function EventRow({ e }: { e: ActivistEventItem }) {
 
         <div className="flex items-baseline gap-2 flex-wrap">
           {e.target_ticker && (
-            <span className="rounded-lg bg-warn px-2.5 py-1 font-mono text-sm font-bold text-white">
+            <StockLink ticker={e.target_ticker} className="rounded-lg bg-warn px-2.5 py-1 font-mono text-sm font-bold !text-white hover:!text-white/80">
               {e.target_ticker}
-            </span>
+            </StockLink>
           )}
+          {e.target_ticker && (e.details?.issuer_name || e.target_desc) ? (
+            // 1201-05 · 회사 이름도 종목 하나 보기로 간다 (코드 모양이 아니면 StockLink 가 글자만 보인다)
+            <StockLink ticker={e.target_ticker} className="text-lg !font-bold">
+              {e.details?.issuer_name || e.target_desc}
+            </StockLink>
+          ) : (
           <span className="text-lg font-bold text-slate-900">
             {e.details?.issuer_name || e.target_desc || (
               <span className="text-slate-500 italic font-normal">
@@ -190,6 +196,7 @@ function EventRow({ e }: { e: ActivistEventItem }) {
               </span>
             )}
           </span>
+          )}
         </div>
 
         {/* 지분 상세 grid · 지분율만 amber 강조 (규칙 3) · 나머지는 slate 중성 */}
@@ -415,7 +422,7 @@ function WolfPackCard({ g }: { g: WolfPackGroup }) {
             <span className="rounded-lg bg-warn/10 px-2 py-0.5 text-xs font-mono font-semibold text-warn">
               {g.country}
             </span>
-            <span className="text-xl font-bold font-mono">{g.target_ticker}</span>
+            <StockLink ticker={g.target_ticker} className="text-xl !font-bold font-mono">{g.target_ticker}</StockLink>
             <span className="text-xs text-muted-foreground">
               · {g.target_desc.split(" · ")[0].split(" - ")[0].slice(0, 50)}
             </span>
