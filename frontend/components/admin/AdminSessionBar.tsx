@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useState } from "react";
-import { useSessionListener } from "@/lib/auth";
+import { SESSION_SLOW_MESSAGE, useSessionListener } from "@/lib/auth";
 import type { SessionInfo } from "@/lib/auth";
 
 interface Props {
@@ -31,6 +31,13 @@ export function AdminSessionBar({ onSessionChange }: Props) {
   useSessionListener(handle);
 
   if (role === null || role === "admin") return null;
+  if (role === "unknown") {
+    return (
+      <p role="status" className="rounded-lg border border-warn/50 bg-warn/10 px-3 py-2 text-sm text-warn">
+        {SESSION_SLOW_MESSAGE}
+      </p>
+    );
+  }
   return (
     <p className="rounded-lg border border-border bg-card px-3 py-2 text-sm text-muted-foreground">
       편집하려면 오른쪽 위 「로그인」 에서 로그인하십시오.

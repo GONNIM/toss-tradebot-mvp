@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { BiotechSessionControl } from "@/components/biotech/BiotechSessionControl";
 import { BiotechDocsViewer, isDocTab, type DocTabKey } from "@/components/biotech/BiotechDocsViewer";
+import { SESSION_SLOW_MESSAGE } from "@/lib/auth";
 import type { SessionInfo } from "@/lib/auth";
 
 export default function BiotechDocsPage() {
@@ -31,7 +32,12 @@ export default function BiotechDocsPage() {
         <BiotechSessionControl onSessionChange={setSession} />
       </header>
 
-      {!isAdmin && (
+      {session?.role === "unknown" && (
+        <div role="status" className="rounded-lg border border-warn/50 bg-warn/10 p-4 text-sm text-warn">
+          {SESSION_SLOW_MESSAGE}
+        </div>
+      )}
+      {session !== null && session.role !== "admin" && session.role !== "unknown" && (
         <div className="rounded-lg border border-warn/50 bg-warn/10 p-4 text-sm text-warn">
           🔒 관리자 로그인이 필요합니다. 오른쪽 위 「로그인」 에서 로그인하십시오.
         </div>

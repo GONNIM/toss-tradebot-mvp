@@ -26,6 +26,7 @@ import { ReadoutCards } from "@/components/biotech/ReadoutCards";
 import { QuoteDetails, QuoteToggleButton, ROW_BUTTON_CLASS } from "@/components/biotech/QuotePanel";
 import { ExcludedList } from "@/components/biotech/ExcludedList";
 import type { Fr6cCells, ReadoutRow } from "@/lib/biotech-fr6c";
+import { SESSION_SLOW_MESSAGE } from "@/lib/auth";
 import type { SessionInfo } from "@/lib/auth";
 import { LISTING_UNKNOWN, alertCriteria, goingConcernParts, goingConcernSuffix, GOING_CONCERN_LABEL, isSecUrl, cardText, checkedAtLabel, conditionsLine, redditLine, ctgovUrl, exhibitLine, inputLabel, inputsMissingLine, groupForm4, insiderSummary, insiderTxLine, LEAD_LABEL, mcapBadge, mentionSentence, multSentence, refreshLabel, rumorReason, shortName, sortFilterCards, sortLabel, summaryStatus, tickerOrUnknown, trialSentence } from "@/lib/biotech-display";
 import type { CardSort, GoingConcern, ListingRow, RedditStatus, Form4Tx, ThemeRank, TrialDisplay } from "@/lib/biotech-display";
@@ -458,7 +459,12 @@ export default function BiotechPage() {
         ⚠️ 이 화면은 관찰용입니다. 매수 추천이 아니며 자동으로 주문하지 않습니다. 투자하더라도 소액만 권합니다.
       </div>
 
-      {!isAdmin && (
+      {session?.role === "unknown" && (
+        <div role="status" className="rounded-lg border border-warn/50 bg-warn/10 p-4 text-sm text-warn">
+          {SESSION_SLOW_MESSAGE}
+        </div>
+      )}
+      {session !== null && session.role !== "admin" && session.role !== "unknown" && (
         <div className="rounded-lg border border-warn/50 bg-warn/10 p-4 text-sm text-warn">
           🔒 관리자 로그인이 필요합니다. 오른쪽 위 「로그인」 에서 로그인하십시오.
         </div>
