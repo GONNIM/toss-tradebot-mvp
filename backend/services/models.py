@@ -2139,6 +2139,7 @@ class SwingLongClose(Base):
     trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
     close: Mapped[float] = mapped_column(Float)
     source: Mapped[str] = mapped_column(String(40))
+    volume: Mapped[Optional[float]] = mapped_column(Float, nullable=True)  # 1201-03 · 거래량 막대 · 같은 받기 응답에서 저장 · 옛 행은 null (db.py _ADDED_COLUMNS)
     fetched_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 

@@ -965,6 +965,9 @@ export const api = {
         `/sector-leaders/tickers/${ticker}/analysis${q}`,
       );
     },
+    // 1201-03 · 분석 그림 아래 월 거래량 (로그인 전용 · 저장된 KRX 일봉 합계)
+    tickerMonthlyVolume: (ticker: string) =>
+      getWithSession<TickerMonthlyVolume>(`/sector-leaders/tickers/${encodeURIComponent(ticker)}/monthly-volume`),
     tickerForecast: (ticker: string, item?: string, horizons = "1,3,6") => {
       const params = new URLSearchParams({ horizons });
       if (item) params.set("item", item);
@@ -2298,4 +2301,11 @@ export interface PowderKegRunDiffSummaryResponse {
   tier_moved_count: number;
   total_changed_tickers: number;
   items: PowderKegRunDiffSummaryItem[];
+}
+
+// 1201-03 · 섹터 분석 그림 아래 월 거래량 (로그인 전용)
+export interface TickerMonthlyVolume {
+  ticker: string;
+  source: string;
+  months: { month: string; volume: number | null }[];
 }

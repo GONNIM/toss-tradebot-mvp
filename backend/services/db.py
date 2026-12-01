@@ -106,6 +106,7 @@ _ADDED_COLUMNS = [
     ("holding_horizon", "memo", "VARCHAR(200)"),              # 1108-02 3단계
     ("meme_volume_snapshot", "bar_date", "DATE"),             # 1114-02
     ("biotech_long_close", "volume", "FLOAT"),               # 1128-01 거래량 막대
+    ("swing_long_close", "volume", "FLOAT"),                 # 1201-03 보유 · VIP 그림 거래량 막대
 ]
 
 

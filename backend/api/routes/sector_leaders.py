@@ -11,9 +11,10 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import asc, desc, func, select
 
+from backend.api.auth import require_sniper_token
 from backend.api.schemas import (
     BacktestBucketResponse,
     ConfluenceResponse,
@@ -430,6 +431,35 @@ async def get_ticker_analysis(
             LatestSignalHintResponse(**hint.__dict__) if hint else None
         ),
     )
+
+
+# ─────────────────────────────────────────────────────────────────
+# GET /tickers/{ticker}/monthly-volume  — 1201-03 · 분석 그림 아래 월 거래량 막대 (로그인 전용)
+# ─────────────────────────────────────────────────────────────────
+
+
+@router.get("/tickers/{ticker}/monthly-volume", dependencies=[Depends(require_sniper_token)])
+async def get_ticker_monthly_volume(ticker: str) -> dict:
+    """저장된 KRX 일봉(krx_daily_candles)의 거래량을 달마다 더해 낸다 · 바깥 호출 없음.
+
+    로그인 전용 — 비로그인 분석 응답(/analysis)은 그대로 두고 거래량을 새로 내보내지 않는다 (1201-03 지시).
+    """
+    from backend.discovery.sector_leaders.backtest import monthly_volume_sum
+
+    async with get_session() as session:
+        rows = (
+            await session.execute(
+                select(KrxDailyCandle.date, KrxDailyCandle.volume)
+                .where(KrxDailyCandle.ticker == ticker)
+                .order_by(asc(KrxDailyCandle.date))
+            )
+        ).all()
+    months = monthly_volume_sum([(d, v) for d, v in rows])
+    return {
+        "ticker": ticker,
+        "source": "KRX 일봉 (저장분) · 그 달 거래량 합계",
+        "months": [{"month": m, "volume": v} for m, v in months.items()],
+    }
 
 
 # ─────────────────────────────────────────────────────────────────
