@@ -225,7 +225,7 @@ function RiskCard({ g }: { g: StockGoingConcern | null | undefined }) {
 // 7 · 출처 — 칸마다 자료 날짜와 출처 이름
 function SourceCard({ d }: { d: StockOverview }) {
   const lines: string[] = [];
-  if (d.market === "KR" && d.company) lines.push("기업 정보: 위 칸 아래에 적힌 출처와 날짜 · 한국거래소 · 금융감독원 전자공시(DART) 공개 자료");
+  if (d.market === "KR" && d.company) lines.push("기업 정보: 위 칸 아래에 적힌 출처와 날짜 · 한국거래소(FinanceDataReader 공개 사본) · 금융감독원 전자공시(DART) 공개 자료");
   for (const s of d.signals) lines.push(`${s.label}: ${s.as_of ?? "날짜 없음"} · 이 사이트가 저장한 자료`);
   if (d.catalysts != null) lines.push("일정: ClinicalTrials.gov 등록부 주간 사본");
   const det = d.going_concern?.detail;

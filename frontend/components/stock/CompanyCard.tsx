@@ -25,7 +25,7 @@ export function companySourceLine(c: StockCompany): string {
   const krx: string[] = [];
   if (c.krx_as_of) krx.push(`종목 설명 ${c.krx_as_of} 받음`);
   if (c.cap_as_of && (c.market_cap_krw != null || c.shares != null)) krx.push(`시가총액 · 주식수 ${c.cap_as_of} 기준`);
-  if (krx.length) parts.push(`한국거래소 (${krx.join(" · ")})`);
+  if (krx.length) parts.push(`한국거래소 자료 · FinanceDataReader 공개 사본 (${krx.join(" · ")})`); // 1201-02 Fable 권고 ㄴ · 받는 곳까지 적음
   if (c.dart_as_of || c.name_eng) parts.push(`금융감독원 전자공시(DART)${c.dart_as_of ? ` (${c.dart_as_of} 받음)` : ""}`);
   return parts.length ? `출처: ${parts.join(" · ")}` : "";
 }

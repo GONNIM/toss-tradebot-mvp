@@ -1213,13 +1213,26 @@ async def main_once(target: str):
         print(f"❌ unknown target: {target}")
 
 
-if __name__ == "__main__":
+def setup_cron_logging() -> None:
+    """cron 프로세스 로그 설정 (상주 · --once 공통).
+
+    1201-02 Fable 막음 ㄱ: httpx · httpcore 는 INFO 에서 요청 주소 전체를 남기고 DART 주소에는 crtfc_key 가 들어 있다.
+    API 프로세스(main.py 막음 B)와 같이 logging_setup.setup_secure_logging 으로 두 로거를 WARNING 으로 올리고 키 모양을 가린다.
+    basicConfig 뒤에 불러야 새 handler 에도 가림 필터가 붙는다.
+    """
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
     )
     # 1102-04: 잡 실행·성공 INFO 를 끔 (잡 실패는 ERROR 로 남음)
     logging.getLogger("apscheduler.executors.default").setLevel(logging.WARNING)
+    from backend.services.logging_setup import setup_secure_logging
+
+    setup_secure_logging()
+
+
+if __name__ == "__main__":
+    setup_cron_logging()
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--once",

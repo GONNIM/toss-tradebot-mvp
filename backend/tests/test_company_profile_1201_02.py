@@ -352,3 +352,20 @@ async def test_kr_draft_cannot_be_approved_but_us_draft_passes_symbol_check(clie
         assert kr.state == state.DRAFT
         us = await eng.create_draft(s, symbol="TESTA", mode="paper", params=dict(params))
         assert await eng.approval_block_reason(s, us) is None
+
+
+def test_cron_logging_hides_dart_key(caplog):
+    """1201-02 Fable 막음 ㄱ: cron 프로세스도 httpx · httpcore 를 WARNING 으로 올리고 키 모양을 가린다 (가짜 키만 씀)."""
+    import logging
+
+    from backend.scheduler.cron import setup_cron_logging
+
+    setup_cron_logging()
+    assert logging.getLogger("httpx").level >= logging.WARNING
+    assert logging.getLogger("httpcore").level >= logging.WARNING
+    fake = "FAKEKEY_NOT_REAL_0000"
+    with caplog.at_level(logging.WARNING, logger="httpx"):
+        # httpx 와 같은 모양: 주소 전체가 인자 하나로 들어온다
+        logging.getLogger("httpx").warning("HTTP Request: %s %s", "GET", f"https://example.invalid/api/company.json?crtfc_key={fake}&corp_code=00000001")
+    assert caplog.records
+    assert all(fake not in r.getMessage() for r in caplog.records)
