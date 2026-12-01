@@ -168,3 +168,10 @@ def test_1201_04_open_list_starts_collapsed():
     assert "useState(!collapsible)" in s
     assert "aria-expanded={shown}" in s
     assert "{shown && (" in s
+
+
+def test_1201_05_activist_radar_tickers_link_to_stock():
+    """행동주의 레이더의 공시 카드(코드 · 회사 이름) · 늑대 무리 카드 종목 코드는 종목 하나 보기(/stock/코드)로 간다 (사용자 12/01 · 예 175330 · BILL)."""
+    s = _src("app/activist-radar/page.tsx")
+    assert s.count("<StockLink ticker={e.target_ticker}") == 2
+    assert "<StockLink ticker={g.target_ticker}" in s
