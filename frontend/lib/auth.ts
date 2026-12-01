@@ -17,7 +17,8 @@ import { useEffect, useRef } from "react";
 
 const BASE = "/api/v1/admin/session";
 
-export type Role = "admin" | "subscriber" | "anon";
+// 1201-01 · "unknown" = 서버가 늦거나 오류라 로그인 여부를 확인하지 못함 (비로그인 anon 과 다름)
+export type Role = "admin" | "subscriber" | "anon" | "unknown";
 
 // 1028-04 · 편집 API 가 401 이면 영어 일반 문구 대신 로그인 안내
 export const LOGIN_REQUIRED_MESSAGE =
@@ -63,18 +64,31 @@ export async function logout(): Promise<SessionInfo> {
   return (await res.json()) as SessionInfo;
 }
 
+/** 1201-01 · 응답 대기 상한 (밀리초) · 넘으면 「확인 실패」 */
+export const WHOAMI_TIMEOUT_MS = 8000;
+
+/** whoami 는 예외를 던지지 않는다 · 확인하지 못하면 role "unknown" (지연·네트워크 실패·5xx). */
 export async function whoami(): Promise<SessionInfo> {
-  const res = await fetch(BASE, {
-    method: "GET",
-    credentials: "include",
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    // 서버 오류여도 UI 는 anon 취급 (whoami 는 예외 없음이 계약)
-    return { role: "anon", live_enabled: false };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), WHOAMI_TIMEOUT_MS);
+  try {
+    const res = await fetch(BASE, {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+      signal: ctrl.signal,
+    });
+    if (res.status >= 500) return { role: "unknown", live_enabled: false };
+    if (!res.ok) return { role: "anon", live_enabled: false };
+    return (await res.json()) as SessionInfo;
+  } catch {
+    return { role: "unknown", live_enabled: false };
+  } finally {
+    clearTimeout(timer);
   }
-  return (await res.json()) as SessionInfo;
 }
+
+export const SESSION_SLOW_MESSAGE = "서버 응답이 늦습니다 · 잠시 뒤 새로 고침해 주십시오.";
 
 // ─────────────────────────────────────────────
 // 레거시 localStorage 정리 유틸 (마이그레이션 1회 실행)

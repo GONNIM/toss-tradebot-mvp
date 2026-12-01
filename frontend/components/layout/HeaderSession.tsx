@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { emitSessionChange, login, logout, migrateLegacyToken, whoami } from "@/lib/auth";
+import { SESSION_SLOW_MESSAGE, emitSessionChange, login, logout, migrateLegacyToken, whoami } from "@/lib/auth";
 import type { SessionInfo } from "@/lib/auth";
 
 export function HeaderSession() {
@@ -37,7 +37,11 @@ export function HeaderSession() {
     })();
     // 세션 만료(12시간)·다른 탭 로그아웃 뒤 표시를 맞춘다
     const onFocus = () => {
-      whoami().then((info) => apply(info));
+      // 확인 실패(unknown)로 이미 알던 상태를 덮지 않는다 (잠깐 느려도 관리자 화면이 사라지지 않게)
+      whoami().then((info) => {
+        if (info.role === "unknown" && roleRef.current !== null && roleRef.current !== "unknown") return;
+        apply(info);
+      });
     };
     window.addEventListener("focus", onFocus);
     return () => {
@@ -91,6 +95,11 @@ export function HeaderSession() {
       >
         <span className="hidden md:inline">관리자 </span>로그인
       </button>
+      {session?.role === "unknown" && !open && (
+        <p role="status" className="absolute right-0 top-full mt-1 w-56 text-xs text-warn">
+          {SESSION_SLOW_MESSAGE}
+        </p>
+      )}
       {open && (
         <div className="absolute right-0 top-full z-50 mt-1 w-72 rounded-[14px] border border-border bg-card p-3 text-sm">
           <div className="flex gap-2">

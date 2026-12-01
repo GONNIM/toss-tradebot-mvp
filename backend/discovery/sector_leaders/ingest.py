@@ -15,6 +15,7 @@ PDF 발행 오류 (예: △ 표기 누락) 감지:
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import date
 from pathlib import Path
@@ -94,8 +95,9 @@ async def ingest_pdf(
         {item_inserted, item_updated, region_inserted, region_updated,
          history_added, conflicts}
     """
-    items = parse_item_timeseries(pdf_path, report_month)
-    regions = parse_region_timeseries(pdf_path, report_month)
+    # 1201-01 · pdfplumber 는 동기 · 큰 PDF 를 이벤트 루프 안에서 읽으면 API 전체가 멈춘다 (교훈 #29)
+    items = await asyncio.to_thread(parse_item_timeseries, pdf_path, report_month)
+    regions = await asyncio.to_thread(parse_region_timeseries, pdf_path, report_month)
 
     stats = {
         "item_inserted": 0,

@@ -18,6 +18,6 @@ export function BiotechSessionControl({ onSessionChange }: { onSessionChange?: (
   );
   useSessionListener(handle);
 
-  if (role === null || role === "admin") return null;
+  if (role === null || role === "admin" || role === "unknown") return null;
   return <p className="text-xs text-muted-foreground">관리자 기능은 오른쪽 위에서 로그인한 뒤 보입니다.</p>;
 }
