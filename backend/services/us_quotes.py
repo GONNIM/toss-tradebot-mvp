@@ -25,6 +25,7 @@ from typing import Any, Awaitable, Callable, Optional
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 
 from backend.services.models import UsQuoteClose, UsQuoteDay
 
@@ -36,6 +37,7 @@ ET = ZoneInfo("America/New_York")
 DAILY_TICKER_CAP = 50        # 하루(미국 동부 거래일) 새로 받는 종목 상한 · us_quote_day 그날 행 수로 셈
 FETCH_TIMEOUT = 20.0         # 화면 요청용 짧은 제한 (권고 ㅈ) · 6년치 첫 받기가 넘기면 실패 행으로 남김
 MIN_GAP_SEC = 1.0            # 야후 받기 사이 최소 간격 (전체 공통)
+PENDING_STALE_SEC = 600      # 받는 도중 요청이 끊겨 pending 으로 남은 행을 이 초 뒤부터 실패로 읽음 (권고 ㅁ · 다시 받지는 않음)
 KEEP_DAYS = 30               # 보존 · 이 날짜 수가 지난 조회 행 · 그 종목에 행이 안 남은 일봉을 지움
 CLOSE_CUTOFF = (16, 30)      # 미국 동부 16:30 이후에야 그날 봉을 끝난 봉으로 본다 (정규장 마감 16:00 + 여유)
 AVG_NOTE = "야후가 준 평균 거래량 값 그대로"
@@ -211,14 +213,21 @@ async def _read_state(t: str, day: date) -> dict:
 
 
 async def _reserve(t: str, day: date) -> bool:
-    """그날 행을 pending 으로 먼저 적는다 (상한 · 같은 날 두 번째 받기를 DB 로 막음). 이미 있으면 False."""
-    async with _session() as s:
-        if (await s.execute(select(UsQuoteDay.ticker).where(UsQuoteDay.ticker == t, UsQuoteDay.fetch_day == day))).first():
-            return False
-        used = int((await s.execute(select(func.count()).select_from(UsQuoteDay).where(UsQuoteDay.fetch_day == day))).scalar_one())
-        if used >= DAILY_TICKER_CAP:
-            return False
-        s.add(UsQuoteDay(ticker=t, fetch_day=day, status="pending", fetched_at=_utcnow()))
+    """그날 행을 pending 으로 먼저 적는다 (상한 · 같은 날 두 번째 받기를 DB 로 막음). 이미 있으면 False.
+
+    두 프로세스가 동시에 같은 (종목, 날)을 넣어 기본 키가 부딪히면 500 대신 False (권고 ㄷ).
+    """
+    try:
+        async with _session() as s:
+            if (await s.execute(select(UsQuoteDay.ticker).where(UsQuoteDay.ticker == t, UsQuoteDay.fetch_day == day))).first():
+                return False
+            used = int((await s.execute(select(func.count()).select_from(UsQuoteDay).where(UsQuoteDay.fetch_day == day))).scalar_one())
+            if used >= DAILY_TICKER_CAP:
+                return False
+            s.add(UsQuoteDay(ticker=t, fetch_day=day, status="pending", fetched_at=_utcnow()))
+    except IntegrityError:
+        logger.info("us_quotes reserve: %s %s 다른 요청이 먼저 받는 중", t, day)
+        return False
     return True
 
 
@@ -300,7 +309,11 @@ async def quote_view(ticker: str, fetch: Optional[Fetcher] = None, now: Optional
         elif st["today"].status in ("failed", "rate_limited"):
             notes.append("오늘은 가격을 받지 못했습니다 · 내일 다시 시도합니다")
         elif st["today"].status == "pending":
-            notes.append("가격을 받는 중입니다 · 잠시 뒤 다시 열어 주십시오")
+            fa = st["today"].fetched_at
+            if fa is not None and (_utcnow() - fa).total_seconds() > PENDING_STALE_SEC:
+                notes.append("오늘은 가격을 받지 못했습니다 · 내일 다시 시도합니다")   # 받던 요청이 끊긴 행 (권고 ㅁ)
+            else:
+                notes.append("가격을 받는 중입니다 · 잠시 뒤 다시 열어 주십시오")
     row = st["last_ok"]
     longs = st["longs"]
     et_today = _now(now).astimezone(ET).date()

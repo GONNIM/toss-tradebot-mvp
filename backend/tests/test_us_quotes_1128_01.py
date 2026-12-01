@@ -503,3 +503,51 @@ async def test_overview_flag_hides_private_tables_from_non_admin(client, yh):
     pub = (await client.get("/api/v1/stock/ZQAA")).json()          # 공개 표(universe)는 비관리자에게도 true
     assert pub["us_quote_available"] is True
     assert await uq.lookup_allowed("ZQHO", public=True) is None and await uq.lookup_allowed("ZQHO") == "ZQHO"
+
+
+# ── 병합 뒤 보강 (권고 ㄷ · ㅁ) ─────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_reserve_primary_key_collision_returns_false_not_500(yh, monkeypatch):
+    """두 프로세스가 동시에 같은 (종목, 날)을 넣어 기본 키가 부딪히면 False (권고 ㄷ)."""
+    from contextlib import asynccontextmanager
+
+    from sqlalchemy.exc import IntegrityError
+
+    real = uq._session
+
+    @asynccontextmanager
+    async def colliding():
+        async with real() as s:
+            yield s
+        raise IntegrityError("INSERT", {}, Exception("UNIQUE constraint failed"))   # 커밋 때 부딪힌 것으로 흉내
+
+    monkeypatch.setattr(uq, "_session", colliding)
+    assert await uq._reserve("ZQAA", DAY) is False
+    monkeypatch.setattr(uq, "_session", real)
+    assert yh.calls == []
+
+
+async def _put_pending(age_sec: float) -> None:
+    from backend.services.db import get_session
+
+    async with get_session() as s:
+        s.add(UsQuoteDay(ticker="ZQAA", fetch_day=DAY, status="pending",
+                         fetched_at=uq._utcnow() - timedelta(seconds=age_sec)))
+
+
+@pytest.mark.asyncio
+async def test_stale_pending_reads_as_failure_and_is_not_refetched(yh):
+    await _put_pending(uq.PENDING_STALE_SEC + 60)
+    b = await uq.quote_view("ZQAA", fetch=yh.fetch, now=NOW)
+    assert any("받지 못했습니다" in n and "내일 다시" in n for n in b["notes"])
+    assert not any("받는 중" in n for n in b["notes"])
+    assert yh.calls == []                                           # 같은 날 두 번째 바깥 호출 금지
+
+
+@pytest.mark.asyncio
+async def test_fresh_pending_still_says_in_progress(yh):
+    await _put_pending(30)
+    b = await uq.quote_view("ZQAA", fetch=yh.fetch, now=NOW)
+    assert any("받는 중" in n for n in b["notes"])
+    assert yh.calls == []
