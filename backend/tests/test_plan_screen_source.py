@@ -158,3 +158,13 @@ def test_no_real_names_or_secrets_in_new_files():
     for rel in ALL + ["../backend/tests/test_plan_screen_source.py"]:
         s = _src(rel)
         assert not re.search(r"AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}", s), rel
+
+
+def test_1201_04_open_list_starts_collapsed():
+    """진행 중 계획 목록은 접힌 채 시작하고 단추로 펼친다 · 끝난 계획 목록은 그대로 펼쳐 둔다 (사용자 12/01)."""
+    s = _src("app/plans/page.tsx")
+    assert 'title="진행 중 계획" rows={open} testid="plans-open" collapsible' in s
+    assert 'title="끝난 계획" rows={closed} testid="plans-closed" />' in s
+    assert "useState(!collapsible)" in s
+    assert "aria-expanded={shown}" in s
+    assert "{shown && (" in s

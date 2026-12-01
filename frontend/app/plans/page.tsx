@@ -2,8 +2,10 @@
 
 // /plans · 계획 목록 (계획서 11절 · v4 8절)
 // 맨 위 한 줄(주문 나감/안 나감)과 상태 칩은 ModeBand(자세히). 걸린 조건주문 수 · 1차 익절 방식 · 마지막 현재가는 서버 값이고 null 이면 「확인 못 함」.
+// 1201-04 · 「진행 중 계획」 목록은 처음에 접혀 있고, 제목 줄 단추로 펼치고 접는다(사용자 12/01 「디폴트는 접기」 · 끝난 계획은 그대로).
 // 카드 맨 위는 종목 이름표 · 종류 · 상태 칩이고, 그 바로 아래가 「언제」 칩(발표 · 매수 마감 · 시간 손절 시작 · 서버 when 값만 읽음 · 끝난 계획은 없음). 카드는 종목 · 살 값 · 팔 값 · 손절 값 · 수량 이름표 칸 네 개 (1116-01 B · 1125-01 에서 줄 → 칸으로). 손절은 계획의 손절 폭이 있으면 그 값, 없을 때만 기본 규칙.
 import Link from "next/link";
+import { useState } from "react";
 
 import { StockLabel } from "@/components/stock/StockLabel";
 import { useQuery } from "@tanstack/react-query";
@@ -44,19 +46,40 @@ export default function PlansPage() {
       {q.error && <Notice tone="warn" testid="plans-error">{errText(q.error)}</Notice>}
       {q.data && rows.length === 0 && <Notice testid="plans-empty">아직 계획이 없습니다. 「새 계획」 으로 초안을 만들 수 있습니다.</Notice>}
 
-      {open.length > 0 && <PlanList title="진행 중 계획" rows={open} testid="plans-open" />}
+      {open.length > 0 && <PlanList title="진행 중 계획" rows={open} testid="plans-open" collapsible />}
       {closed.length > 0 && <PlanList title="끝난 계획" rows={closed} testid="plans-closed" />}
     </div>
   );
 }
 
-function PlanList({ title, rows, testid }: { title: string; rows: import("@/lib/plans").PlanRow[]; testid: string }) {
+function PlanList({ title, rows, testid, collapsible = false }: { title: string; rows: import("@/lib/plans").PlanRow[]; testid: string; collapsible?: boolean }) {
+  const [shown, setShown] = useState(!collapsible); // 접을 수 있는 목록은 접힌 채로 시작한다
+  const heading = (
+    <>
+      {title} <span className="text-sm font-normal tabular-nums text-muted-foreground">{rows.length}건</span>
+    </>
+  );
   return (
     <section aria-label={title} className="space-y-2">
-      <h2 className="text-base font-bold">
-        {title} <span className="text-sm font-normal tabular-nums text-muted-foreground">{rows.length}건</span>
-      </h2>
-      <ul data-testid={testid} className="space-y-3">
+      {collapsible ? (
+        <h2 className="text-base font-bold">
+          <button
+            type="button"
+            onClick={() => setShown((v) => !v)}
+            aria-expanded={shown}
+            aria-controls={testid}
+            data-testid={`${testid}-toggle`}
+            className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-2 text-left hover:bg-muted/50"
+          >
+            <span>{heading}</span>
+            <span className="shrink-0 text-sm font-medium text-primary">{shown ? "접기 ▲" : "펼치기 ▼"}</span>
+          </button>
+        </h2>
+      ) : (
+        <h2 className="text-base font-bold">{heading}</h2>
+      )}
+      {shown && (
+      <ul id={testid} data-testid={testid} className="space-y-3">
         {rows.map((p) => {
           const qty = p.params.qty ?? p.params.adopt?.qty;
           const warn = p.state === "HALTED";
@@ -104,6 +127,7 @@ function PlanList({ title, rows, testid }: { title: string; rows: import("@/lib/
           );
         })}
       </ul>
+      )}
     </section>
   );
 }
