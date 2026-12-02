@@ -4,7 +4,7 @@
     보여 달라는 사용자 요청. 비로그인에게도 보이므로 공개 자료만 쓴다 (야후 · 네이버 · FnGuide 글은 쓰지 않는다).
 
 어디서 (12/01 실제 응답으로 칸 이름 확인):
-- 한국거래소 종목 설명: FinanceDataReader `StockListing('KRX-DESC')` (FDR 0.9.202 · 원 출처 data.krx.co.kr 를 FinanceData/fdr_krx_data_cache
+- 한국거래소 종목 설명: FinanceDataReader `StockListing('KRX-DESC')` 가 읽는 `data/listing/desc/<YYYY-MM-DD>.csv` 를 직접 읽는다 (12/02 · 그날 파일이 없으면 앞 날짜 · FDR 0.9.202 · 원 출처 data.krx.co.kr 를 FinanceData/fdr_krx_data_cache
   저장소가 날마다 옮긴 공개 사본). 열 Code · Name · Market · Sector(소속부) · Industry(업종) · Products(주요 제품) · ListingDate ·
   SettleMonth · Representative · HomePage · Region.
 - 한국거래소 시가총액 · 상장주식수: 같은 공개 사본의 `data/listing/krx/<YYYY-MM-DD>.csv` (FDR StockListing('KRX') 가 읽는 파일 · 열 Code · Close ·
@@ -40,8 +40,10 @@ DART_CAP = 1500            # 한 번 실행에 DART company.json 을 부르는 �
 DART_SLEEP_SEC = 0.25      # DART 호출 사이 쉼
 DART_REFRESH_DAYS = 30     # 설립일은 바뀌지 않지만 대표 · 영문 이름 보조값을 위해 30일마다 다시
 CAP_LOOKBACK_DAYS = 7      # 시가총액 파일을 찾을 날짜 범위
+DESC_LOOKBACK_DAYS = 7     # 종목 설명 파일을 찾을 날짜 범위 (그날 파일은 15시대 게시 · 교훈 #30)
 CAP_TOLERANCE = 0.10       # 시가총액 ≈ 종가 × 주식수 검산 허용 편차 (메모리 sanity invariants)
 KRX_CACHE_URL = "https://raw.githubusercontent.com/FinanceData/fdr_krx_data_cache/refs/heads/master/data/listing/krx/{d}.csv"
+KRX_DESC_URL = "https://raw.githubusercontent.com/FinanceData/fdr_krx_data_cache/refs/heads/master/data/listing/desc/{d}.csv"
 DART_BASE = "https://opendart.fss.or.kr/api"
 _KST = timezone(timedelta(hours=9))
 
@@ -148,11 +150,29 @@ def clean_cap_rows(records: list[dict]) -> dict[str, tuple[float, float]]:
 
 # ─── 바깥 호출 (동기 · to_thread 에서만 부른다) ──────────────────────────
 
-def fetch_krx_desc() -> list[dict]:
-    import FinanceDataReader as fdr
+def fetch_krx_desc(today: Optional[date] = None, get: Optional[Callable[[str], Any]] = None) -> list[dict]:
+    """종목 설명 파일 (FDR StockListing('KRX-DESC') 가 읽는 같은 공개 사본). 최근 날짜부터 거꾸로 DESC_LOOKBACK_DAYS 일 안에서
+    MIN_ROWS 넘는 첫 파일을 쓴다. 그날 파일은 15시대에야 올라와서 장 중에는 404 가 난다 (교훈 #30 · 12/02 11:43 첫 채움 실패).
+    모두 없으면 빈 목록 → refresh_profiles 가 ListingTooSmall 로 멈춘다."""
+    import httpx
+    import pandas as pd
 
-    df = fdr.StockListing("KRX-DESC")
-    return df.to_dict("records")
+    fetch = get or (lambda url: httpx.get(url, timeout=30.0))
+    d0 = today or datetime.now(_KST).date()
+    for i in range(DESC_LOOKBACK_DAYS + 1):
+        d = d0 - timedelta(days=i)
+        try:
+            r = fetch(KRX_DESC_URL.format(d=d.isoformat()))
+        except httpx.HTTPError as e:
+            logger.warning("[company] 종목 설명 파일 %s 받기 실패 · %s", d, type(e).__name__)
+            continue
+        if r.status_code != 200:
+            continue
+        df = pd.read_csv(io.StringIO(r.content.decode("utf-8-sig")), dtype={"Code": str})
+        if len(df) >= MIN_ROWS and "Code" in df:
+            logger.info("[company] 종목 설명 파일 %s 사용 (%d행)", d, len(df))
+            return df.to_dict("records")
+    return []
 
 
 def fetch_krx_caps(today: Optional[date] = None) -> tuple[Optional[str], list[dict]]:
