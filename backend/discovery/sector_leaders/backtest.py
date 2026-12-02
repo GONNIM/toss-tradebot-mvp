@@ -299,6 +299,21 @@ def latest_signal_hint(
 # ─────────────────────────────────────────────────────────────────
 
 
+def monthly_volume_sum(daily: list[tuple[str, Optional[float]]]) -> dict[str, Optional[float]]:
+    """1201-03 · 일봉 [(YYYY-MM-DD, 거래량)] → {YYYY-MM: 그 달 합계}. 그 달에 빈 날(None)이 하나라도 있으면 None.
+
+    주 거래량(holdings_swing.ended_weeks)과 같은 규칙 — 일부만 더한 합계를 보이지 않는다. 순수 함수 · pandas 없음.
+    """
+    by_m: dict[str, list[Optional[float]]] = {}
+    for d, v in daily:
+        by_m.setdefault(str(d)[:7], []).append(v)
+    out: dict[str, Optional[float]] = {}
+    for m in sorted(by_m):
+        vs = by_m[m]
+        out[m] = None if any(v is None for v in vs) else float(round(sum(float(v) for v in vs)))
+    return out
+
+
 def daily_to_monthly(daily: list[tuple[str, float]]) -> tuple[dict[str, float], dict[str, float]]:
     """일봉 [(date_str, close), ...] → (월말 종가 dict, 월간 수익률 dict)."""
     if not daily:

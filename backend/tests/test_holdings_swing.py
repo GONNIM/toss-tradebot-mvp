@@ -812,7 +812,7 @@ async def test_default_long_fetch_sources_kr_pykrx_from_2000_and_us_yfinance_una
         return _frame([(TODAY, 101.0)])
 
     monkeypatch.setattr(loader, "_fetch_ohlcv_sync", fake_sync)
-    assert await hs._default_long_fetch("KR", KR) == [(TODAY, 101.0)]
+    assert await hs._default_long_fetch("KR", KR) == [(TODAY, 101.0, None)]  # 1201-03 · 거래량 칸이 없는 가짜 표 → None
     assert seen["kr"] == ("20000101", KR)
 
     def fake_download(sym, **kw):
@@ -821,8 +821,16 @@ async def test_default_long_fetch_sources_kr_pykrx_from_2000_and_us_yfinance_una
 
     monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(download=fake_download))
     out = await hs._default_long_fetch("US", "ZZZ.B")
-    assert out == [(date(2026, 11, 5), 10.0), (date(2026, 11, 6), 11.0)]
+    assert out == [(date(2026, 11, 5), 10.0, None), (date(2026, 11, 6), 11.0, None)]
     assert seen["us"][0] == "ZZZ-B" and seen["us"][1]["auto_adjust"] is False and seen["us"][1]["period"] == "10y"
+
+    # 1201-03 · 같은 응답의 Volume 칸을 함께 돌려준다 (바깥 호출 수 그대로 · 값은 지어낸 값)
+    def fake_download_v(sym, **kw):
+        return pd.DataFrame({"Close": [10.0, 11.0], "Volume": [300.0, float("nan")]},
+                            index=pd.to_datetime(["2026-11-05", "2026-11-06"]))
+
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(download=fake_download_v))
+    assert await hs._default_long_fetch("US", "ZZZ") == [(date(2026, 11, 5), 10.0, 300.0), (date(2026, 11, 6), 11.0, None)]
 
 
 @pytest.mark.asyncio

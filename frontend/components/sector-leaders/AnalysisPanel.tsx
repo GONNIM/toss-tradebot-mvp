@@ -43,6 +43,9 @@ import {
 import { ForecastCard } from "@/components/sector-leaders/ForecastCard";
 import { ConfluenceCard } from "@/components/sector-leaders/ConfluenceCard";
 import { upDownText } from "@/lib/updown";
+import { VolumeBars, VolumeNone } from "@/components/account/VolumeBars";
+import { useSessionListener } from "@/lib/auth";
+import { hasVolume, volumeBars } from "@/lib/stock-display";
 
 export function AnalysisPanel({
   ticker,
@@ -146,6 +149,7 @@ function PanelBody({
       {/* (3) 메인 차트 */}
       <div className="rounded-xl border border-border bg-card p-4 space-y-3">
         <AnalysisChart data={data} />
+        <AnalysisVolume ticker={data.leader.ticker} data={data} />
         <p className="text-xs text-muted-foreground">
           *녹색 음영 = 수출 YoY ≥ +30% 호조 구간 · 적색 음영 = YoY &lt; 0% 부진
           구간 · 좌축 = 월말 종가(원) · 우축 = 수출 YoY(%)
@@ -208,6 +212,43 @@ function PanelHeader({ data }: { data: TickerAnalysis }) {
       </span>
     </div>
   );
+}
+
+// ─── (a-2) 월 거래량 막대 (1201-03) ─────────────────────────
+// 위 가격 그림과 같은 달 칸 · 오른 달 빨강 · 내린 달 파랑 (전달 월말 종가 대비).
+// 거래량은 로그인 화면에만 (비로그인 분석 응답은 그대로 · 로그인 전용 API 를 따로 부름).
+// 왼쪽 여백 10 + 왼쪽 축 60 · 오른쪽 여백 20 + 오른쪽 축 60 → 가격 그림과 가로 칸을 맞춤.
+
+export const VOLUME_LOGIN_TEXT = "거래량은 로그인하면 보입니다";
+
+function AnalysisVolume({ ticker, data }: { ticker: string; data: TickerAnalysis }) {
+  const [isAdmin, setIsAdmin] = useState(false);
+  useSessionListener((info) => setIsAdmin(info.role === "admin"));
+  const volQ = useQuery({
+    queryKey: ["sector-leaders", "monthly-volume", ticker],
+    queryFn: () => api.sectorLeaders.tickerMonthlyVolume(ticker),
+    enabled: isAdmin,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const bars = useMemo(() => {
+    if (!volQ.data) return null;
+    const vmap = new Map(volQ.data.months.map((m) => [m.month, m.volume]));
+    const pts = data.monthly_close
+      .map((p) => ({ x: p.date, c: p.close, v: vmap.get(p.date) ?? null }))
+      .sort((a, b) => (a.x < b.x ? -1 : 1));
+    return hasVolume(pts) ? volumeBars(pts) : null;
+  }, [volQ.data, data]);
+  if (!isAdmin) {
+    return (
+      <p className="text-[11px] text-muted-foreground" data-testid="volume-login">
+        {VOLUME_LOGIN_TEXT}
+      </p>
+    );
+  }
+  if (volQ.isLoading) return <p className="text-[11px] text-muted-foreground">거래량을 불러오는 중입니다</p>;
+  if (!bars) return <VolumeNone />;
+  return <VolumeBars bars={bars} unit="월" leftMargin={10} axisWidth={60} rightMargin={80} />;
 }
 
 // ─── (a) 메인 차트 ────────────────────────────────────────

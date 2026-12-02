@@ -122,7 +122,8 @@ async def _chart_only(session, market: str, ticker: str, now_utc: datetime) -> O
     if not rows:
         return None
     ser = ([r.trade_date for r in rows], [r.close for r in rows], rows[0].source)
-    return hs.build_chart(market, ser, now_utc.astimezone(_LOCAL_TZ[market]).date())
+    # 1201-03 · 저장된 거래량(같은 표 volume 열)으로 막대 · 옛 행은 null → 화면이 「거래량 자료가 없습니다」
+    return hs.build_chart(market, ser, now_utc.astimezone(_LOCAL_TZ[market]).date(), volumes=[r.volume for r in rows])
 
 
 def _tab(market, symbol, name, reason, turn_date, is_cfg, row, net, card) -> dict:

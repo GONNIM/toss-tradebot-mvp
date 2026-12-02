@@ -45,7 +45,7 @@ function Body({ v }: { v: KrQuote }) {
   return (
     <div className="space-y-3 text-xs">
       <div className="text-sm font-semibold tabular-nums" data-testid="kr-live">{krLiveLine(v)}</div>
-      <MaChart chart={v.chart} initialView="daily" basisLine={KR_BASIS_LINE} showVolume />
+      <MaChart chart={v.chart} initialView="daily" basisLine={KR_BASIS_LINE} />
       {b ? (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" data-testid="kr-cells">
           <Cell label="종가 (저장)" value={krw(b.price_close)} note={v.asof ? `${md(v.asof)} 기준` : undefined} />

@@ -426,22 +426,67 @@ async def refresh_references(
 LongFetcher = Callable[[str, str], Awaitable[list]]
 
 
-async def _default_long_fetch(market: str, ticker: str) -> list[tuple[date, float]]:
-    """국내 = pykrx(loader.fetch_daily_candles 재사용 · 2000-01-01~) · 미국 = yfinance 10년 Close (auto_adjust=False)."""
+def _vol_or_none(v) -> Optional[float]:
+    """거래량 칸 하나 → float · 빈 값 · NaN · 음수는 None (1201-03)."""
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if f == f and f >= 0 else None
+
+
+def _frame_rows_v(df, start: date, end: date) -> list[tuple[date, float, Optional[float]]]:
+    """1201-03 · pykrx 일봉 표 → (날짜, 종가, 거래량). 종가 규칙은 _frame_rows 와 같고 「거래량」 칸이 없으면 None."""
+    rows: list[tuple[date, float, Optional[float]]] = []
+    if df is None or getattr(df, "empty", True):
+        return rows
+    for idx, r in df.iterrows():
+        d = idx.date() if hasattr(idx, "date") else date.fromisoformat(str(idx)[:10])
+        try:
+            close = float(r["종가"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if close > 0 and start <= d <= end:
+            rows.append((d, close, _vol_or_none(r.get("거래량") if hasattr(r, "get") else None)))
+    return rows
+
+
+async def _default_long_fetch(market: str, ticker: str) -> list[tuple]:
+    """국내 = pykrx(loader.fetch_daily_candles 재사용 · 2000-01-01~) · 미국 = yfinance 10년 Close (auto_adjust=False).
+
+    1201-03 · 같은 응답의 거래량도 함께 돌려준다 (날짜, 종가, 거래량) — 바깥 호출 수는 그대로.
+    """
     if market == "KR":
         from backend.discovery.data_sources.krx_price import loader
 
         end = _now_kst().date()
-        return _frame_rows(await loader.fetch_daily_candles(ticker, KR_LONG_START, end), KR_LONG_START, end)
+        return _frame_rows_v(await loader.fetch_daily_candles(ticker, KR_LONG_START, end), KR_LONG_START, end)
 
-    def _call() -> list[tuple[date, float]]:
+    def _call() -> list[tuple]:
         import yfinance as yf
 
         df = yf.download(ticker.replace(".", "-"), period=US_LONG_PERIOD, auto_adjust=False, progress=False)
         close = df["Close"].squeeze().dropna()
-        return [(idx.date(), float(v)) for idx, v in close.items() if float(v) > 0]
+        vol = df["Volume"].squeeze() if "Volume" in df else None
+        out = []
+        for idx, v in close.items():
+            if float(v) > 0:
+                vv = vol.get(idx) if vol is not None and hasattr(vol, "get") else None
+                out.append((idx.date(), float(v), _vol_or_none(vv)))
+        return out
 
     return await asyncio.to_thread(_call)
+
+
+def _long_rows(raw) -> list[tuple[date, float, Optional[float]]]:
+    """받은 행 → 날짜 순 (날짜, 종가, 거래량). (날짜, 종가) 두 칸 행도 받는다 (거래량 None) · 종가 0 이하는 뺀다."""
+    by_d: dict[date, tuple[float, Optional[float]]] = {}
+    for r in raw:
+        d, c = r[0], r[1]
+        v = _vol_or_none(r[2]) if len(r) > 2 else None
+        if c and c > 0:
+            by_d[d] = (c, v)
+    return [(d, c, v) for d, (c, v) in sorted(by_d.items())]
 
 
 async def fill_long_closes(market: str, now: Optional[datetime] = None, fetch: Optional[LongFetcher] = None) -> dict:
@@ -460,7 +505,7 @@ async def fill_long_closes(market: str, now: Optional[datetime] = None, fetch: O
         tickers += 1
         try:
             raw = await asyncio.wait_for(fetch(market, h.symbol), LONG_FETCH_TIMEOUT)
-            rows = sorted({d: c for d, c in raw if c and c > 0}.items())
+            rows = _long_rows(raw)
             if not rows:
                 raise ValueError("받은 일봉이 없음")
         except Exception as exc:  # noqa: BLE001 — 한 종목 실패(시간 초과 포함)가 다른 종목을 막지 않는다
@@ -471,8 +516,8 @@ async def fill_long_closes(market: str, now: Optional[datetime] = None, fetch: O
             await session.execute(delete(SwingLongClose).where(
                 SwingLongClose.market == market, SwingLongClose.ticker == h.symbol))
             now_utc = _utcnow()
-            session.add_all([SwingLongClose(market=market, ticker=h.symbol, trade_date=d, close=c,
-                                            source=LONG_SOURCE[market], fetched_at=now_utc) for d, c in rows])
+            session.add_all([SwingLongClose(market=market, ticker=h.symbol, trade_date=d, close=c, volume=v,
+                                            source=LONG_SOURCE[market], fetched_at=now_utc) for d, c, v in rows])
         written += len(rows)
     logger.info("[swing] 긴 일봉 %s %d행 · 실패 %d/%d", market, written, failures, tickers)
     if tickers and failures == tickers:
@@ -997,11 +1042,13 @@ async def build_cards(session, today: date, now: Optional[datetime] = None) -> l
     cards: list[dict] = []
     hrows = {(h.market, h.ticker): h for h in (await session.execute(select(HoldingHorizon))).scalars().all()}
     longs: dict[tuple[str, str], tuple[list[date], list[float], str]] = {}
+    long_vols: dict[tuple[str, str], list[Optional[float]]] = {}  # 1201-03 · 거래량 막대 (저장된 값만 · 바깥 호출 없음)
     for r in (await session.execute(select(SwingLongClose).order_by(
             SwingLongClose.market, SwingLongClose.ticker, SwingLongClose.trade_date))).scalars().all():
         e = longs.setdefault((r.market, r.ticker), ([], [], r.source))
         e[0].append(r.trade_date)
         e[1].append(r.close)
+        long_vols.setdefault((r.market, r.ticker), []).append(r.volume)
     refs: dict[tuple[str, str], dict[str, SwingReference]] = {}
     for r in (await session.execute(select(SwingReference))).scalars().all():
         refs.setdefault((r.market, r.ticker), {})[r.item] = r
@@ -1019,7 +1066,8 @@ async def build_cards(session, today: date, now: Optional[datetime] = None) -> l
             cards.append(card)
             lg0 = longs.get((market, sym))
             if lg0:  # 보유 성격·카드 보류와 상관없이 그림은 보인다 (1110-02 ㉣②)
-                card["chart"] = build_chart(market, lg0, now_utc.astimezone(_LOCAL_TZ[market]).date())
+                card["chart"] = build_chart(market, lg0, now_utc.astimezone(_LOCAL_TZ[market]).date(),
+                                            volumes=long_vols.get((market, sym)))
             if horizon is None:
                 card["hold_reason"] = "보유 성격을 정하면 보여 드립니다"
                 continue
