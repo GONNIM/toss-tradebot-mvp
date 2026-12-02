@@ -168,7 +168,24 @@ export type KrQuote = {
 
 export function marketText(market: "KR" | "US", label?: string | null): string {
   if (market !== "KR") return "미국";
-  return label === "KOSPI" ? "코스피" : label === "KOSDAQ" ? "코스닥" : "국내";
+  return label === "KOSPI" ? "코스피" : label === "KOSDAQ" ? "코스닥" : label === "KONEX" ? "코넥스" : "국내";
+}
+
+/** 1201-02 · 시가총액을 읽기 쉬운 단위로: 1,623억원 · 1조 2,345억원 · 1억원 미만은 원 그대로. 값이 없으면 null. */
+export function capText(v: number | null | undefined): string | null {
+  if (v == null || !Number.isFinite(v) || v <= 0) return null;
+  const eok = Math.round(v / 1e8);
+  if (eok < 1) return `${Math.round(v).toLocaleString("ko-KR")}원`;
+  const jo = Math.floor(eok / 10000);
+  const rest = eok % 10000;
+  if (jo === 0) return `${eok.toLocaleString("ko-KR")}억원`;
+  return rest === 0 ? `${jo.toLocaleString("ko-KR")}조원` : `${jo.toLocaleString("ko-KR")}조 ${rest.toLocaleString("ko-KR")}억원`;
+}
+
+/** 1201-02 · 주식 수: 24,482,092주 · 값이 없으면 null. */
+export function sharesText(v: number | null | undefined): string | null {
+  if (v == null || !Number.isFinite(v) || v <= 0) return null;
+  return `${Math.round(v).toLocaleString("ko-KR")}주`;
 }
 
 export function krLiveLine(v: KrQuote): string {

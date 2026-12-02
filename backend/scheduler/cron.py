@@ -949,6 +949,25 @@ async def job_etf_names_startup():
     await etf_names.fill_on_start(alert=lambda e: _alert_job_failure("ETF 이름 목록", e))
 
 
+async def job_company_profiles():
+    """국내 종목 기업 정보 하루 한 번 (평일 18:30 KST · 1201-02). 실패하면 표는 그대로 두고 시스템 알림."""
+    from backend.services import company_profile
+
+    try:
+        stats = await company_profile.refresh_profiles()
+        logger.info(f"[cron] company profiles refreshed {stats}")
+    except Exception as e:
+        logger.error(f"[cron] company profiles failed: {e}", exc_info=True)
+        await _alert_job_failure("국내 기업 정보", e)
+
+
+async def job_company_profiles_startup():
+    """서버 시작 때 기업 정보 표가 비었을 때만 한 번 채운다 (뒤에서 · 시작을 기다리게 하지 않음)."""
+    from backend.services import company_profile
+
+    await company_profile.fill_on_start(alert=lambda e: _alert_job_failure("국내 기업 정보", e))
+
+
 # ─────────────────────────────────────────────
 # Scheduler + entry
 # ─────────────────────────────────────────────
@@ -1006,6 +1025,11 @@ def build_scheduler() -> AsyncIOScheduler:
     scheduler.add_job(job_etf_names, CronTrigger(day_of_week="sun", hour=12, minute=30),
                       id="etf_names_weekly",
                       name="한국 ETF 이름 목록 일요일 12:30 KST",
+                      replace_existing=True, coalesce=True, misfire_grace_time=GRACE_DEFAULT)
+    # 1201-02 · 국내 기업 정보 (평일 18:30 · 18:00 하루 요약과 30분 간격 · 장 마감 뒤 시가총액 파일이 채워진 뒤)
+    scheduler.add_job(job_company_profiles, CronTrigger(day_of_week="mon-fri", hour=18, minute=30),
+                      id="company_profiles_daily",
+                      name="국내 기업 정보 평일 18:30 KST",
                       replace_existing=True, coalesce=True, misfire_grace_time=GRACE_DEFAULT)
     # VIP 감시 (env VIP_ENABLED=true 일 때만 실효 — tick 내부에서 skip)
     scheduler.add_job(
@@ -1096,6 +1120,8 @@ async def main_daemon():
     _plan_task = await start_executor(_plan_stop)
     # 1119-02 · ETF 이름 표가 비었을 때만 한 번 채움 · 뒤에서(start 를 기다리게 하지 않음) · 주간 잡을 등록하는 이 프로세스에서만
     _etf_task = asyncio.create_task(job_etf_names_startup())
+    # 1201-02 · 기업 정보 표가 비었을 때만 한 번 채움 (같은 방식)
+    _company_task = asyncio.create_task(job_company_profiles_startup())
     logger.info("[cron] Scheduler 시작 — 등록 job:")
     for job in scheduler.get_jobs():
         logger.info(f"  - {job.id}: {job.name} → next {job.next_run_time}")
@@ -1113,6 +1139,8 @@ async def main_daemon():
         await asyncio.gather(_plan_task, return_exceptions=True)
     _etf_task.cancel()      # 시작 채움이 아직 돌고 있으면 멈춘다 (표는 한 번에 쓰므로 반쯤 쓰인 채 남지 않음)
     await asyncio.gather(_etf_task, return_exceptions=True)
+    _company_task.cancel()
+    await asyncio.gather(_company_task, return_exceptions=True)
     scheduler.shutdown(wait=True)
     logger.info("[cron] Shutdown complete")
 
@@ -1185,13 +1213,26 @@ async def main_once(target: str):
         print(f"❌ unknown target: {target}")
 
 
-if __name__ == "__main__":
+def setup_cron_logging() -> None:
+    """cron 프로세스 로그 설정 (상주 · --once 공통).
+
+    1201-02 Fable 막음 ㄱ: httpx · httpcore 는 INFO 에서 요청 주소 전체를 남기고 DART 주소에는 crtfc_key 가 들어 있다.
+    API 프로세스(main.py 막음 B)와 같이 logging_setup.setup_secure_logging 으로 두 로거를 WARNING 으로 올리고 키 모양을 가린다.
+    basicConfig 뒤에 불러야 새 handler 에도 가림 필터가 붙는다.
+    """
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
     )
     # 1102-04: 잡 실행·성공 INFO 를 끔 (잡 실패는 ERROR 로 남음)
     logging.getLogger("apscheduler.executors.default").setLevel(logging.WARNING)
+    from backend.services.logging_setup import setup_secure_logging
+
+    setup_secure_logging()
+
+
+if __name__ == "__main__":
+    setup_cron_logging()
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--once",

@@ -281,6 +281,41 @@ class KrxEtfName(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
+class KrCompanyProfile(Base):
+    """국내 종목 기업 정보 (1201-02) — 종목 화면 「기업 정보」 칸. 공개 자료만 · 비로그인에게도 보인다.
+
+    채우기: cron 서비스 하루 한 번 잡 + 서버 시작 때 빈 표일 때만 (services/company_profile.py).
+    화면 API 는 이 표를 읽기만 한다 (요청 때 바깥 호출 0).
+    - 한국거래소 종목 설명 (FinanceDataReader StockListing('KRX-DESC')): 시장 · 소속부 · 업종 · 주요 제품 · 상장일 · 결산월 · 대표이사 · 홈페이지
+    - 한국거래소 시가총액 · 상장주식수 (같은 공개 사본 · 기준일 = cap_as_of)
+    - 금융감독원 전자공시(DART) corpCode.xml: 고유번호 · 영문 이름 / company.json: 설립일 (est_dt)
+    KrxStockMeta 에 넣지 않는 까닭: 섹터 리더 모집단이 그 표 전 행을 읽는다 (KrxEtfName 과 같은 이유).
+    행은 지우지 않는다 (upsert 만).
+    """
+
+    __tablename__ = "kr_company_profile"
+
+    ticker: Mapped[str] = mapped_column(String(6), primary_key=True)
+    name: Mapped[Optional[str]] = mapped_column(String(100))
+    market: Mapped[Optional[str]] = mapped_column(String(10))          # KOSPI / KOSDAQ / KONEX
+    dept: Mapped[Optional[str]] = mapped_column(String(50))            # 소속부 (예: 우량기업부)
+    industry: Mapped[Optional[str]] = mapped_column(String(100))       # 업종
+    products: Mapped[Optional[str]] = mapped_column(String(300))       # 주요 제품
+    listing_date: Mapped[Optional[str]] = mapped_column(String(10))    # YYYY-MM-DD
+    settle_month: Mapped[Optional[str]] = mapped_column(String(10))    # 예: 12월
+    representative: Mapped[Optional[str]] = mapped_column(String(100))
+    homepage: Mapped[Optional[str]] = mapped_column(String(200))
+    market_cap: Mapped[Optional[float]] = mapped_column(Float)         # 원
+    shares: Mapped[Optional[float]] = mapped_column(Float)             # 상장주식수
+    cap_as_of: Mapped[Optional[str]] = mapped_column(String(10))       # 시가총액 · 주식수 기준일 YYYY-MM-DD
+    krx_fetched_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    corp_code: Mapped[Optional[str]] = mapped_column(String(8))
+    name_eng: Mapped[Optional[str]] = mapped_column(String(200))
+    est_date: Mapped[Optional[str]] = mapped_column(String(10))        # 설립일 YYYY-MM-DD (DART est_dt)
+    dart_status: Mapped[Optional[str]] = mapped_column(String(10))     # DART company.json status (000 정상 · 013 없음 …)
+    dart_fetched_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+
+
 class KrxDailyCandle(Base):
     """KRX 일봉 캐시 — pykrx 수집 (B-2c).
 

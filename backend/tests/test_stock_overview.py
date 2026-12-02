@@ -72,7 +72,8 @@ async def test_anon_no_locked_rows_when_no_data(client):
 
 ANON_TOP_KEYS = {"ticker", "market", "name", "is_admin", "fetched_at", "broker_link", "holding", "judgments",
                  "signals", "catalysts", "going_concern", "quote_available", "market_label",
-                 "us_quote_available"}  # 1128-01 market_label · us_quote_available 추가 (저장 표만 읽은 true/false · 바깥 호출 0)
+                 "us_quote_available",  # 1128-01 market_label · us_quote_available 추가 (저장 표만 읽은 true/false · 바깥 호출 0)
+                 "company", "open_plan"}  # 1201-02 기업 정보 (저장 표 · 공개 자료) · 열린 계획 (관리자만 값 · 비로그인은 null)
 ANON_SIGNAL_KEYS = {"source", "label", "as_of", "summary", "link", "locked", "explain"}
 YAHOO_KEYS = ("close", "last_price", "target", "market_cap", "high_52w", "low_52w", "short_pct", "total_cash",
               "avg_volume", "opinion", "summary_lines", "avg_price", "analyst", "yahoo", "live", "chart")

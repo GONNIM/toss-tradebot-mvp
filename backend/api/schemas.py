@@ -753,6 +753,32 @@ class StockGoingConcern(BaseModel):
     detail: Optional[dict] = None   # biotech.GoingConcern 과 같은 칸 (scope=checked 일 때만)
 
 
+class StockCompany(BaseModel):
+    """1201-02 · 국내 종목 기업 정보 (공개 자료 · 저장된 표만 읽음 · 비로그인에게도 보임). 값이 없으면 None."""
+    name: Optional[str] = None
+    name_eng: Optional[str] = None
+    market: Optional[str] = None           # KOSPI / KOSDAQ / KONEX
+    dept: Optional[str] = None             # 소속부
+    industry: Optional[str] = None         # 업종
+    products: Optional[str] = None         # 주요 제품 (한국거래소 종목 설명)
+    listing_date: Optional[str] = None     # YYYY-MM-DD
+    est_date: Optional[str] = None         # 설립일 YYYY-MM-DD (DART)
+    settle_month: Optional[str] = None     # 예: 12월
+    representative: Optional[str] = None
+    homepage: Optional[str] = None         # http(s) 주소만 (서버가 거름)
+    market_cap_krw: Optional[float] = None  # 시가총액 (원 · 한국거래소) — 야후 market_cap 과 다른 이름 (비로그인 응답 키 검사)
+    shares: Optional[float] = None         # 상장주식수
+    cap_as_of: Optional[str] = None        # 시가총액 · 주식수 기준일
+    krx_as_of: Optional[str] = None        # 한국거래소 종목 설명을 받은 날 (KST)
+    dart_as_of: Optional[str] = None       # DART 회사 정보를 받은 날 (KST)
+
+
+class StockOpenPlan(BaseModel):
+    """1201-02 · 같은 종목의 끝나지 않은 계획 (초안 포함 · 관리자만)."""
+    id: int
+    state: str
+
+
 class StockOverview(BaseModel):
     ticker: str
     market: str  # "KR" | "US"
@@ -772,6 +798,10 @@ class StockOverview(BaseModel):
     market_label: Optional[str] = None       # 1128-01 · 국내 KOSPI / KOSDAQ (저장값만 · 없으면 None → 화면은 「국내」) · 미국은 None
     # 1128-01 ㉣ · 미국 비후보 종목이 저장 표(허용 목록)에 있어 관리자에게 가격 칸을 열 수 있는지 (저장된 표만 읽음 · 야후 호출 0) · 후보 · 국내 · 목록 밖은 False
     us_quote_available: Optional[bool] = None
+    # 1201-02 · 국내 기업 정보 (저장된 표만 · 비로그인도) · 미국 · 행 없음 · 읽기 실패는 None
+    company: Optional[StockCompany] = None
+    # 1201-02 · 같은 종목의 끝나지 않은 계획 (관리자만 · 없으면 None) · 「새 계획으로」 단추 대신 「열린 계획 보기」
+    open_plan: Optional[StockOpenPlan] = None
 
 
 # ─── 오늘 홈 (1022-10 4단계) · GET /api/v1/today ───────────────────────────

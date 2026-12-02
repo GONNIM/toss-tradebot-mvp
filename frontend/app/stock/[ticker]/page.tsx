@@ -5,6 +5,7 @@
 // 1119-01 · 비로그인에게도 자체 계산 신호 · 일정 · 계속기업(공개 자료)을 보인다. 야후 자료(가격 · 전문가 의견)는 로그인만 (자료 제공처 약관).
 // 로그인 상태는 쿠키로 서버가 판별 · 서버 컴포넌트에서 쿠키를 읽지 않고 클라이언트에서만 불러온다.
 
+import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,6 +19,9 @@ import {
   isSecUrl,
 } from "@/lib/biotech-display";
 import { useSessionListener } from "@/lib/auth";
+import type { Role } from "@/lib/auth";
+import { CompanyCard } from "@/components/stock/CompanyCard";
+import { NewPlanButton } from "@/components/stock/NewPlanButton";
 import { KrQuotePanel } from "@/components/stock/KrQuotePanel";
 import { StockActions } from "@/components/stock/StockActions";
 import { useKrQuote } from "@/components/stock/useKrQuote";
@@ -221,6 +225,7 @@ function RiskCard({ g }: { g: StockGoingConcern | null | undefined }) {
 // 7 · 출처 — 칸마다 자료 날짜와 출처 이름
 function SourceCard({ d }: { d: StockOverview }) {
   const lines: string[] = [];
+  if (d.market === "KR" && d.company) lines.push("기업 정보: 위 칸 아래에 적힌 출처와 날짜 · 한국거래소(FinanceDataReader 공개 사본) · 금융감독원 전자공시(DART) 공개 자료");
   for (const s of d.signals) lines.push(`${s.label}: ${s.as_of ?? "날짜 없음"} · 이 사이트가 저장한 자료`);
   if (d.catalysts != null) lines.push("일정: ClinicalTrials.gov 등록부 주간 사본");
   const det = d.going_concern?.detail;
@@ -272,9 +277,12 @@ export default function StockPage() {
   const raw = decodeURIComponent(String(params?.ticker ?? ""));
   const ticker = normalizeTicker(raw);
   const qc = useQueryClient();
+  // 1201-02 · 「새 계획으로」 는 세션 확인이 관리자일 때만 보인다 ("unknown" · 확인 전은 숨김)
+  const [role, setRole] = useState<Role>("unknown");
 
   // 로그인·로그아웃이 바뀌면 다시 불러온다 (보유·판단 칸이 달라짐)
-  useSessionListener(() => {
+  useSessionListener((info) => {
+    setRole(info.role);
     qc.invalidateQueries({ queryKey: ["stock", "overview"] });
   });
 
@@ -311,7 +319,10 @@ export default function StockPage() {
           <span className="font-mono">{d.ticker}</span> · {marketText(d.market, d.market_label)}
         </p>
         <StockActions d={d} planHints={kq.data?.plan_hints ?? null} />
+        {role === "admin" && d.is_admin && <NewPlanButton ticker={d.ticker} market={d.market} openPlan={d.open_plan} />}
       </header>
+
+      {d.market === "KR" && <CompanyCard company={d.company} />}
 
       <PriceCard d={d} />
 

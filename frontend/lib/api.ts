@@ -823,8 +823,35 @@ export interface StockOverview {
   catalysts?: StockCatalyst[] | null; // null = 자료 없음 · 해당 없음 (화면은 그 칸을 숨김)
   going_concern?: StockGoingConcern | null;
   quote_available?: boolean | null; // 바이오 후보 여부 · 국내는 목록에 있는 6자리 코드면 true (1128-01)
-  market_label?: "KOSPI" | "KOSDAQ" | null; // 1128-01 · 국내 시장 이름 (없으면 null)
+  market_label?: "KOSPI" | "KOSDAQ" | "KONEX" | null; // 1128-01 · 국내 시장 이름 (없으면 null) · 1201-02 코넥스 더함
   us_quote_available?: boolean; // 1128-01 ㉣ · 미국 비후보가 이 사이트 저장 목록에 있어 관리자에게 가격 칸을 열 수 있음 (저장 표만 읽은 값)
+  company?: StockCompany | null; // 1201-02 · 국내 기업 정보 (공개 자료 · 저장 표) · 미국 · 아직 못 받음은 null
+  open_plan?: StockOpenPlan | null; // 1201-02 · 같은 종목의 끝나지 않은 계획 (관리자만 값)
+}
+
+// 1201-02 · 국내 기업 정보 · 서버 schemas.StockCompany 와 같은 칸 (값이 없으면 null)
+export interface StockCompany {
+  name: string | null;
+  name_eng: string | null;
+  market: string | null;
+  dept: string | null;
+  industry: string | null;
+  products: string | null;
+  listing_date: string | null;
+  est_date: string | null;
+  settle_month: string | null;
+  representative: string | null;
+  homepage: string | null;
+  market_cap_krw: number | null;
+  shares: number | null;
+  cap_as_of: string | null;
+  krx_as_of: string | null;
+  dart_as_of: string | null;
+}
+
+export interface StockOpenPlan {
+  id: number;
+  state: string;
 }
 
 // 1022-10 4단계 · 오늘 (홈) · 계약은 서버 routes/today.py 와 같다
