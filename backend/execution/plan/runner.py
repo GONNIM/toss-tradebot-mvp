@@ -194,6 +194,8 @@ class PlanExecutor:
                     elif r.action == "adopt_cancel":
                         if plan.state == state.ADOPT_PENDING:
                             await state.transition(s, plan, state.CANCELLED, reason="인수 취소")
+                    elif r.action == "cancel":
+                        r.result = await self._cancel_plan(s, eng, plan)
                     elif r.action == "resync":
                         r.result = json.dumps(await resync.resync_plan(s, eng, plan), ensure_ascii=False, default=str)[:300]
                     elif r.action == "timestop_stop":
@@ -205,6 +207,40 @@ class PlanExecutor:
                     r.status, r.result = "failed", f"{exc.__class__.__name__}: {exc}"[:300]
                 r.done_at = utcnow()
         return len(ids)
+
+    async def _cancel_plan(self, s, eng, plan: Plan) -> str:
+        """「목록에서 빼기」 (APPROVED 만). 주문이 토스에 남은 채 CANCELLED 가 되는 길을 막는다.
+        순서: 아직 APPROVED 인지 다시 봄 → 대기 매수 취소 → 같은 세션(트랜잭션)에서 다시 확인
+        (살아 있는 다리 0 · 결과 모르는 주문 줄 0 · 체결 0) → 모두 맞을 때만 CANCELLED.
+        하나라도 남으면 상태를 바꾸지 않고 ValueError(사유)를 올려 요청을 failed 로 남긴다."""
+        from sqlalchemy import func
+
+        from . import orderbook as ob
+        from .models import PlanFill
+
+        if plan.state != state.APPROVED:
+            raise ValueError(f"이미 {plan.state} 단계라 빼지 않았습니다 (주문이 나갔을 수 있어 정지 · 정리 흐름을 쓰십시오)")
+        await eng._cancel_pending_buys(s, plan)
+        await s.refresh(plan)
+        if plan.state != state.APPROVED:
+            raise ValueError(f"취소하는 사이 {plan.state} 단계로 바뀌어 빼지 않았습니다")
+        live = list(await s.scalars(select(PlanLeg).where(
+            PlanLeg.plan_id == plan.id, PlanLeg.status.in_(("WATCHING", "TRIGGERED", "UNCERTAIN", "FILLED")))))
+        unknown = await ob.unresolved_lines(s, plan.id)
+        filled = int(await s.scalar(select(func.coalesce(func.sum(PlanFill.qty), 0)).where(PlanFill.plan_id == plan.id)) or 0)
+        why = []
+        if live:
+            why.append("살아 있거나 체결된 주문 다리 " + ", ".join(f"{l.role}{l.seq}:{l.status}" for l in live))
+        if unknown:
+            why.append(f"결과를 모르는 주문 줄 {len(unknown)}건")
+        if filled:
+            why.append(f"체결 수량 {filled}주")
+        if why:
+            await state.event(s, plan.id, "cancel_blocked", " · ".join(why))
+            raise ValueError("빼지 않았습니다 · " + " · ".join(why))
+        await state.transition(s, plan, state.CANCELLED, reason="화면에서 뺌")
+        await drafts.mark_user_removed(s, plan)
+        return "빼기 완료 (걸린 주문 없음 확인)"
 
     # ── 한 바퀴 ──
     async def tick_once(self) -> None:

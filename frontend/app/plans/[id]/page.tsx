@@ -37,7 +37,7 @@ const EVENT_LABEL: Record<string, string> = {
   sanity_reject: "값 점검 막음", sell_qty_capped: "매도 수량 줄임", sell_rejected: "매도 거부", sell_cross: "즉시 매도",
   account_short: "계좌 보유 부족", tp1_watch_sell: "1차 익절 매도", timestop_stopped: "시간 손절 중지",
   switch_off_wait: "스위치 꺼짐 대기", kill_wait: `${KILL_NAME} 대기`, confirm_fail: "확인 코드 실패",
-  draft_done: "자동 초안 끝", draft_none: "자동 초안 없음",
+  draft_done: "자동 초안 끝", draft_none: "자동 초안 없음", user_removed: "목록에서 뺌", cancel_blocked: "빼기 못 함",
 };
 
 function legName(raw: string): string {
@@ -77,6 +77,8 @@ function eventView(kind: string, detail: string): { label: string; text: string;
   else if ((m = /^plan_qty (\d+) account (\d+)$/.exec(d)) && kind === "account_short") text = `계좌 보유가 계획 수량보다 적습니다 (계획 ${m[1]}주 · 계좌 ${m[2]}주)`;
   else if ((m = /^qty (\d+)$/.exec(d)) && kind === "tp1_watch_sell") text = `1차 익절 감시가에 닿아 ${m[1]}주 매도를 요청했습니다`;
   else if (kind === "timestop_stopped") text = "시간 손절을 중지했습니다";
+  else if (kind === "user_removed") text = "화면에서 뺐습니다. 진입 창이 끝날 때까지 같은 종목 자동 초안을 다시 만들지 않습니다";
+  else if (kind === "cancel_blocked") text = `걸린 주문이 남아 있어 빼지 않았습니다 · ${d}`;
   else if (["switch_off_wait", "kill_wait", "confirm_fail", "draft_done", "draft_none"].includes(kind)) text = d || label;
   if (text === null) return { label: "기타 기록", text: "자세한 내용은 아래 「자세히」 에서 볼 수 있습니다", raw: `${kind} · ${d}` };
   return { label, text, raw: d && d !== text && !/[가-힣]/.test(d) ? d : null };
@@ -227,6 +229,7 @@ export default function PlanDetailPage() {
   const [editErr, setEditErr] = useState<string | null>(null);
   const [announceErr, setAnnounceErr] = useState<string | null>(null);
   const [resyncBusy, setResyncBusy] = useState(false);
+  const [removeBusy, setRemoveBusy] = useState(false);
   const status = usePlanStatus();
   // C · 초안 고치기 입력 (빠진 값을 채운다)
   const [fixOpen, setFixOpen] = useState(false);
@@ -310,6 +313,27 @@ export default function PlanDetailPage() {
       setEditErr(errText(e));
     } finally {
       setResyncBusy(false);
+    }
+  }
+
+  async function removeFromList() {
+    const approved = p?.state === "APPROVED";
+    const ask = approved
+      ? "이 계획을 목록에서 뺍니다. 실행기가 걸린 매수 주문이 없는 것을 확인한 뒤에만 뺍니다. 주문이 남아 있으면 빼지 않습니다. 진행할까요?"
+      : "이 초안을 목록에서 뺍니다. 진행할까요?";
+    if (!window.confirm(ask)) return;
+    setRemoveBusy(true);
+    setEditErr(null);
+    try {
+      await guarded(async () => {
+        const r = await plansApi.cancel(id);
+        setMsg(r.cancelled ? "목록에서 뺐습니다." : r.message ?? "빼기를 요청했습니다.");
+        await refresh();
+      });
+    } catch (e) {
+      setEditErr(errText(e));
+    } finally {
+      setRemoveBusy(false);
     }
   }
 
@@ -476,6 +500,13 @@ export default function PlanDetailPage() {
       <UnknownOrdersPanel planId={id} count={d.unknown_orders ?? 0} isPaper={isPaper} guard={guarded} onChanged={refresh} />
 
       {msg && <Notice testid="detail-msg">{msg}</Notice>}
+      {p.state === "APPROVED" && d.cancel_request && (
+        <Notice tone={d.cancel_request.status === "failed" ? "warn" : "plain"} testid="cancel-request">
+          {d.cancel_request.status === "pending" && "빼기 요청을 실행기가 확인하는 중입니다. 걸린 매수 주문이 없는 것을 확인한 뒤에만 뺍니다."}
+          {d.cancel_request.status === "failed" && `빼지 못했습니다 · ${d.cancel_request.result ?? "까닭을 남기지 못했습니다"}`}
+          {d.cancel_request.status === "done" && "빼기 요청을 처리했습니다."}
+        </Notice>
+      )}
       {p.state === "ADOPT_PENDING" && (
         <section className="space-y-2" aria-label="인수 대기">
           <AdoptNotice />
@@ -603,6 +634,11 @@ export default function PlanDetailPage() {
           {HALTABLE.includes(p.state) && p.state !== "ADOPT_PENDING" && (
             <button type="button" onClick={() => setDlg("stop")} aria-label={p.state === "ADOPT_PENDING" ? "인수 취소로 정지" : "이 계획 정지"} data-testid="btn-stop" className={BTN_WARN}>
               {p.state === "ADOPT_PENDING" ? "정지 (인수 취소)" : "이 계획 정지"}
+            </button>
+          )}
+          {(p.state === "DRAFT" || p.state === "APPROVED") && (
+            <button type="button" onClick={removeFromList} disabled={removeBusy} aria-label="목록에서 빼기" data-testid="btn-remove" className={BTN_LINE}>
+              {removeBusy ? "요청 중" : "목록에서 빼기"}
             </button>
           )}
           {!terminal && p.state !== "DRAFT" && (
