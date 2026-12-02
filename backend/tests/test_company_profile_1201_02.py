@@ -369,3 +369,35 @@ def test_cron_logging_hides_dart_key(caplog):
         logging.getLogger("httpx").warning("HTTP Request: %s %s", "GET", f"https://example.invalid/api/company.json?crtfc_key={fake}&corp_code=00000001")
     assert caplog.records
     assert all(fake not in r.getMessage() for r in caplog.records)
+
+
+def test_desc_file_falls_back_to_earlier_date_when_today_missing():
+    """교훈 #30 · 그날 종목 설명 파일은 15시대에 올라온다. 장 중(404)에는 앞 날짜 파일을 쓴다. 자료는 지어낸 값."""
+    from datetime import date
+
+    header = "﻿,Code,Name,Market,ListingDate\n"
+    body = "".join(f"{i},{900000 + i:06d},가짜회사{i},KOSDAQ,2001-02-03\n" for i in range(cp.MIN_ROWS))
+
+    class R:
+        def __init__(self, code, text=""):
+            self.status_code, self.content = code, text.encode("utf-8")
+
+    asked: list[str] = []
+
+    def get(url):
+        asked.append(url)
+        return R(200, header + body) if url.endswith("2026-01-04.csv") else R(404)
+
+    rows = cp.fetch_krx_desc(today=date(2026, 1, 6), get=get)
+    assert [u.rsplit("/", 1)[1] for u in asked] == ["2026-01-06.csv", "2026-01-05.csv", "2026-01-04.csv"]
+    assert len(rows) == cp.MIN_ROWS and rows[0]["Code"] == "900000"
+    assert len(cp.clean_desc_rows(rows)) == cp.MIN_ROWS
+
+
+def test_desc_file_none_found_returns_empty():
+    from datetime import date
+
+    class R:
+        status_code, content = 404, b""
+
+    assert cp.fetch_krx_desc(today=date(2026, 1, 6), get=lambda u: R()) == []
