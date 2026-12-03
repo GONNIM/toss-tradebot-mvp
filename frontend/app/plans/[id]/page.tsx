@@ -511,7 +511,7 @@ export default function PlanDetailPage() {
         <Notice tone={d.cancel_request.status === "failed" || cancelPendingLate(d.cancel_request) ? "warn" : "plain"} testid="cancel-request">
           {d.cancel_request.status === "pending" && !cancelPendingLate(d.cancel_request) && "빼기 요청을 실행기가 확인하는 중입니다. 걸린 매수 주문이 없는 것을 확인한 뒤에만 뺍니다."}
           {d.cancel_request.status === "pending" && cancelPendingLate(d.cancel_request) && "실행기 확인이 늦습니다. 요청은 남아 있고 실행기가 돌아오면 확인합니다. 빼지 못하면 계획은 그대로 진행합니다. 멈추려면 정지를 쓰십시오."}
-          {d.cancel_request.status === "failed" && `빼지 못했습니다 · ${d.cancel_request.result ?? "까닭을 남기지 못했습니다"} 빼지 못하면 계획은 그대로 진행합니다. 멈추려면 정지를 쓰십시오.`}
+          {d.cancel_request.status === "failed" && `빼지 못했습니다 · ${d.cancel_request.result ?? "까닭을 남기지 못했습니다"}`}
           {d.cancel_request.status === "done" && "빼기 요청을 처리했습니다."}
         </Notice>
       )}

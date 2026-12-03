@@ -189,7 +189,7 @@ async def test_unresolved_order_line_blocks_cancel(plan_db):
 async def test_fill_quantity_blocks_cancel(plan_db):
     pid = await mk(state.APPROVED, fill=10)
     st, status, result = await run_cancel(pid)
-    assert (st, status) == (state.APPROVED, "failed") and "체결 수량 10주" in result
+    assert (st, status) == (state.ENTRY_ARMED, "failed") and "체결 수량 10주" in result     # 이미 산 수량이 있으면 매수를 걸지 않고 보유 쪽으로
 
 
 async def test_state_already_changed_is_not_cancelled(plan_db):
@@ -336,3 +336,69 @@ async def test_read_after_cancel_empty_blocks(plan_db):
     raw.cond_cancel = cancel_then_blind
     st, status, result, _ = await run_with_raw(pid, raw)
     assert (st, status) == (state.APPROVED, "failed") and "조회되지 않아" in result
+
+
+# ── 막힌 뒤 다음 걸음에 새 매수를 내지 않는다 (Fable 막음 2) ─────────
+
+async def run_then_tick(pid, raw):
+    async def notify(*a):
+        return None
+
+    eng = make_engine(raw)
+    ex = PlanExecutor(real_engine=eng, paper_engine=eng, paper_raw=PaperRaw(lambda s: None), notify=notify)
+    await queue_cancel(pid)
+    await ex.process_requests()
+    await ex.tick_once()                                                         # 다음 걸음
+    async with get_session() as s:
+        p = await s.get(Plan, pid)
+        legs = list(await s.scalars(select(PlanLeg).where(PlanLeg.plan_id == pid).order_by(PlanLeg.id)))
+        req = (await s.scalars(select(PlanRequest).where(PlanRequest.plan_id == pid))).one()
+        return p.state, req.status, legs
+
+
+def creates(raw):
+    return [c for c in raw.calls if c[0] in ("cond_create", "limit_create")]
+
+
+async def test_blocked_triggered_restores_leg_and_places_no_new_buy(plan_db):
+    pid, raw = await mk_toss_leg()
+
+    async def accepted_only(s, cond_id):
+        raw.conds[cond_id]["status"] = "TRIGGERED"
+
+    raw.cond_cancel = accepted_only
+    st, req, legs = await run_then_tick(pid, raw)
+    assert req == "failed" and creates(raw) == []
+    assert [l.status for l in legs if l.role == "buy"] == ["WATCHING"]
+
+
+async def test_blocked_empty_read_places_no_new_buy(plan_db):
+    pid, raw = await mk_toss_leg()
+    orig = raw.cond_cancel
+
+    async def cancel_then_blind(s, cond_id):
+        await orig(s, cond_id)
+        raw.get_blind.add(cond_id)
+        raw.list_hidden_ids.add(cond_id)                                         # 목록에도 아직 안 나타남 (닫혔다고 볼 근거 없음)
+
+    raw.cond_cancel = cancel_then_blind
+    st, req, legs = await run_then_tick(pid, raw)
+    assert req == "failed" and creates(raw) == []
+    assert [l.status for l in legs if l.role == "buy"] == ["UNCERTAIN"]       # 장부 대조가 다리를 확인 대기로 묶음 (CANCELED 로 두지 않음)
+
+
+async def test_blocked_by_partial_fill_goes_to_holding_with_stop_leg(plan_db):
+    pid, raw = await mk_toss_leg()
+    orig = raw.cond_cancel
+
+    async def cancel_with_partial_fill(s, cond_id):
+        await orig(s, cond_id)
+        raw.conds[cond_id].update(filled=5, avg=D("9.5"))                        # 취소 중 5주 체결
+        raw.acct = 5
+
+    raw.cond_cancel = cancel_with_partial_fill
+    st, req, legs = await run_then_tick(pid, raw)
+    assert req == "failed"
+    assert [c for c in creates(raw) if c[1] == "BUY"] == []                      # 새 매수 0건
+    assert st in (state.HOLDING, state.TP1_WAIT, state.TRAILING)
+    assert any(l.role == "sl" for l in legs)                                     # 손절 다리가 걸림

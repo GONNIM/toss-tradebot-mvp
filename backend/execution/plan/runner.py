@@ -219,7 +219,7 @@ class PlanExecutor:
                     r.status = "done"
                 except Exception as exc:  # noqa: BLE001
                     if r.action == "cancel":     # 화면에 그대로 보이는 글 · 예외 이름을 떼고 쉬운 말로 (다른 요청은 그대로)
-                        msg = str(exc) if isinstance(exc, ValueError) else "토스와 통신하지 못해 빼지 않았습니다 · 잠시 뒤 다시 시도하십시오"
+                        msg = str(exc) if isinstance(exc, ValueError) else "토스와 통신하지 못해 빼지 않았습니다 · 잠시 뒤 다시 시도하십시오." + _CANCEL_TAIL
                         r.status, r.result = "failed", msg[:300]
                     else:
                         r.status, r.result = "failed", f"{exc.__class__.__name__}: {exc}"[:300]
@@ -238,6 +238,8 @@ class PlanExecutor:
 
         if plan.state != state.APPROVED:
             raise ValueError(f"이미 「{_STATE_KO.get(plan.state, plan.state)}」 단계라 빼지 않았습니다 (주문이 나갔을 수 있어 정지 · 정리 흐름을 쓰십시오)")
+        armed = list(await s.scalars(select(PlanLeg.id).where(          # 이번 취소 전에 토스에 걸려 있던 매수 다리
+            PlanLeg.plan_id == plan.id, PlanLeg.role == "buy", PlanLeg.status == "WATCHING", PlanLeg.toss_id.is_not(None))))
         await eng._cancel_pending_buys(s, plan)
         await s.refresh(plan)
         if plan.state != state.APPROVED:
@@ -253,9 +255,15 @@ class PlanExecutor:
             why.append(f"결과를 모르는 주문 줄 {len(unknown)}건")
         if filled:
             why.append(f"체결 수량 {filled}주")
-        if not why:
-            why = await self._unconfirmed_closed_buys(s, eng, plan)      # 토스에서 닫힘을 한 번 더 읽어 확인
+        unconfirmed, more = await self._unconfirmed_closed_buys(s, eng, plan)      # 토스에서 닫힘을 한 번 더 읽어 확인
+        why += more
         if why:
+            # 막을 때는 엔진이 다음 걸음에 새 매수를 내지 못하게 장부를 되돌린다 (변경은 예외 전에 · process_requests 세션이 예외를 안에서 잡아 commit 한다)
+            for leg in list(await s.scalars(select(PlanLeg).where(PlanLeg.id.in_([i for i in armed if i in unconfirmed])))):
+                if leg.status == "CANCELED":
+                    leg.status = "WATCHING"          # 다음 걸음 _place_buy 가 이 다리를 돌려주고 sync_orders 가 토스와 다시 맞춘다
+            if filled:
+                await state.transition(s, plan, state.ENTRY_ARMED, reason="빼기 중 체결 확인 · 보유로 넘김")
             await state.event(s, plan.id, "cancel_blocked", " · ".join(why))
             raise ValueError("빼지 않았습니다 · " + " · ".join(why) + "." + _CANCEL_TAIL)
         await state.transition(s, plan, state.CANCELLED, reason="화면에서 뺌")
@@ -263,27 +271,32 @@ class PlanExecutor:
         return "빼기 완료 (걸린 주문 없음 확인)"
 
     # ── 한 바퀴 ──
-    async def _unconfirmed_closed_buys(self, s, eng, plan: Plan) -> list[str]:
+    async def _unconfirmed_closed_buys(self, s, eng, plan: Plan) -> tuple[set, list[str]]:
         """토스 주문 번호가 있는 매수 다리를 CANCELLED 직전에 토스에서 다시 읽는다 (엔진의 단건 조회 gate.cond_get · limit_get 재사용).
         닫힘(취소 · 만료 · 거절)이고 체결 0 이 아니면 사유를 돌려준다. 빈 조회 · 읽기 오류도 「닫힘을 확인하지 못함」이다."""
         why: list[str] = []
+        bad: set = set()                                  # 닫힘을 확인하지 못한 다리 id
         legs = await s.scalars(select(PlanLeg).where(PlanLeg.plan_id == plan.id, PlanLeg.role == "buy", PlanLeg.toss_id.is_not(None)))
         for leg in list(legs):
             name = _leg_ko(leg.role, leg.seq)
             try:
                 g = await (eng.gate.limit_get(s, leg.toss_id) if leg.kind == "limit" else eng.gate.cond_get(s, leg.toss_id))
             except Exception:  # noqa: BLE001 — 읽기 오류도 막는다
+                bad.add(leg.id)
                 why.append(f"{name} 주문을 토스에서 읽지 못해 닫혔는지 확인하지 못함")
                 continue
             if not g:
+                bad.add(leg.id)
                 why.append(f"{name} 주문이 토스에서 조회되지 않아 닫혔는지 확인하지 못함")
                 continue
             st = str(g.get("status") or "UNKNOWN").upper()
             if st not in _CLOSED_AT_TOSS:
+                bad.add(leg.id)
                 why.append(f"{name} 주문이 토스에서 닫혔는지 확인하지 못함 (토스 상태 {_LEG_STATUS_KO.get(st, st)})")
             elif int(g.get("filled") or 0) > 0:
+                bad.add(leg.id)
                 why.append(f"{name} 주문에 체결 {int(g.get('filled'))}주가 있음")
-        return why
+        return bad, why
 
     async def tick_once(self) -> None:
         await self.handle_switch_changes()
