@@ -208,6 +208,8 @@ export interface UnknownOrders {
 
 export interface PlanDetail {
   plan: Plan;
+  /** 「목록에서 빼기」 요청의 마지막 결과 (APPROVED 에서만 생김) */
+  cancel_request?: { id: number; status: "pending" | "done" | "failed" | string; result: string | null; ts: string } | null;
   approval_values: Record<string, unknown>;
   content_hash: string;
   legs: Leg[];
@@ -291,6 +293,8 @@ export const plansApi = {
     call<{ plan: Plan }>("POST", "", b),
   edit: (id: number, values: Record<string, unknown>) => call<{ plan: Plan }>("PATCH", `/${id}`, { values }),
   stop: (id: number) => call<{ halted: boolean; plan: Plan }>("POST", `/${id}/stop`),
+  cancel: (id: number) =>
+    call<{ cancelled?: boolean; queued?: number; executor_enabled?: boolean; message?: string; plan?: Plan }>("POST", `/${id}/cancel`),
   adoptCancel: (id: number) => call<{ queued: number }>("POST", `/${id}/adopt-cancel`),
   timestopStop: (id: number) => call<{ queued: number }>("POST", `/${id}/timestop-stop`),
   confirmChallenge: (action: "approve" | "adopt" | "resume" | "resolve_order", plan_id: number) =>
@@ -330,6 +334,13 @@ export const MODE_LABEL: Record<string, string> = {
   live: "실전",
   test: "실제 주문 시험",
   paper: "모의 시험 · 토스 주문 없음",
+};
+
+// 종목 묶음 줄에 종류가 둘 이상 섞일 때 쓰는 짧은 이름 (1202-02 · Fable 권고 ㄱ · 「 · 」 구분과 겹치지 않게)
+export const MODE_SHORT: Record<string, string> = {
+  live: "실전",
+  test: "실제 주문 시험",
+  paper: "모의 시험",
 };
 
 export const STATE_LABEL: Record<string, string> = {

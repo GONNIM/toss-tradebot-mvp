@@ -22,7 +22,7 @@ from sqlalchemy import func, select
 
 from backend.api.auth import require_plan_cookie, require_plan_write, require_sniper_token
 from backend.execution.exceptions import ExecutionError
-from backend.execution.plan import heartbeat, sizing, state
+from backend.execution.plan import drafts, heartbeat, sizing, state
 from backend.execution.plan import orderbook as ob
 from backend.execution.plan import switches as sw
 from backend.execution.plan import us_holidays
@@ -309,7 +309,11 @@ async def plan_detail(plan_id: int, _: str = Depends(require_sniper_token)) -> d
                 left = max(0, 10 - int((now - datetime.fromisoformat(checked)).total_seconds()))
             adopt = {"foreign_conds": rt.get("adopt_foreign") or [], "checked_at": checked, "seconds_left": left,
                      "max_gap_sec": 10, "waiting_minutes": int((now - p.approved_at).total_seconds() // 60) if p.approved_at else None}
+        creq = await s.scalar(select(PlanRequest).where(
+            PlanRequest.plan_id == p.id, PlanRequest.action == "cancel").order_by(PlanRequest.id.desc()).limit(1))
         return {
+            "cancel_request": {"id": creq.id, "status": creq.status, "result": creq.result,
+                               "ts": creq.ts.isoformat()} if creq else None,
             "plan": _plan_json(p),
             "approval_values": approval_values(p),
             "content_hash": p.content_hash[:12],
@@ -409,6 +413,31 @@ async def stop_plan(plan_id: int, src: str = Depends(require_plan_write)) -> dic
             stopped = await state.halt(s, p, "계획 정지 (화면)")
             await _queue(s, p, "stop", src)
             return {"halted": stopped, "plan": _plan_json(p)}
+
+    return await _retry_stale(_do)
+
+
+@router.post("/{plan_id:int}/cancel")
+async def cancel_plan(plan_id: int, src: str = Depends(require_plan_write)) -> dict:
+    """「목록에서 빼기」 (1202-02) · DRAFT 만 바로 CANCELLED · APPROVED 는 주문이 걸렸을 수 있어 실행기가 확인한 뒤에만 바꾼다.
+    화면 서버는 APPROVED 를 직접 CANCELLED 로 바꾸지 않는다(매수 주문이 토스에 남은 채 계획만 사라지는 길을 막음)."""
+    async def _do():
+        async with get_session() as s:
+            p = await _get_plan(s, plan_id)
+            if p.state == state.DRAFT:
+                await state.transition(s, p, state.CANCELLED, reason="화면에서 뺌")
+                await drafts.mark_user_removed(s, p)
+                return {"cancelled": True, "plan": _plan_json(p)}
+            if p.state == state.APPROVED:
+                pending = await s.scalar(select(PlanRequest).where(
+                    PlanRequest.plan_id == p.id, PlanRequest.action == "cancel", PlanRequest.status == "pending").limit(1))
+                req = pending or await _queue(s, p, "cancel", src)
+                age = await heartbeat.age_seconds(s)          # 환경변수가 아니라 실행기가 실제로 살아 있는지(하트비트 나이)로 고른다
+                on = age is not None and age <= heartbeat.STALE_AFTER.total_seconds()
+                return {"queued": req.id, "executor_enabled": on, "heartbeat_age_sec": age,
+                        "message": "실행기가 걸린 매수 주문이 없는 것을 확인한 뒤 뺍니다. 빼지 못하면 계획은 그대로 진행합니다. 멈추려면 정지를 쓰십시오." if on else
+                        "실행기가 응답하지 않아 요청이 바로 처리되지 않습니다. 실행기가 돌아오면 확인한 뒤 뺍니다. 빼지 못하면 계획은 그대로 진행합니다. 멈추려면 정지를 쓰십시오."}
+            raise HTTPException(status_code=409, detail="초안 또는 승인 대기 단계에서만 뺄 수 있습니다")
 
     return await _retry_stale(_do)
 

@@ -38,6 +38,20 @@ _LIVE_ACTIVE = (state.APPROVED, state.ENTRY_ARMED, state.ENTRY_RETRY, state.HOLD
                 state.TRAILING, state.ADOPT_PENDING, state.HALTED)
 
 
+_ROLE_KO = {"buy": "매수", "sl": "손절", "tp1": "1차 익절"}
+_LEG_STATUS_KO = {"WATCHING": "감시 중", "TRIGGERED": "조건 닿음", "UNCERTAIN": "결과 확인 필요", "FILLED": "체결",
+                  "CANCELED": "취소", "EXPIRED": "만료", "REJECTED": "거절", "UNKNOWN": "알 수 없음"}
+_STATE_KO = {"ENTRY_ARMED": "매수 대기", "ENTRY_RETRY": "매수 다시 대기", "HOLDING": "보유 중", "TP1_WAIT": "1차 익절 대기",
+             "TRAILING": "추적 손절", "ADOPT_PENDING": "인수 대기", "HALTED": "정지", "CLOSED": "끝남", "CANCELLED": "뺌",
+             "DRAFT": "초안", "APPROVED": "승인 대기"}
+_CANCEL_TAIL = " 빼지 못하면 계획은 그대로 진행합니다. 멈추려면 정지를 쓰십시오."
+_CLOSED_AT_TOSS = ("CANCELED", "EXPIRED", "REJECTED")        # 토스에서 닫힌 것으로 보는 읽기 값
+
+
+def _leg_ko(role: str, seq) -> str:
+    return f"{_ROLE_KO.get(role, role)} {seq}번"
+
+
 def executor_enabled() -> bool:
     from backend.services import config
 
@@ -194,6 +208,8 @@ class PlanExecutor:
                     elif r.action == "adopt_cancel":
                         if plan.state == state.ADOPT_PENDING:
                             await state.transition(s, plan, state.CANCELLED, reason="인수 취소")
+                    elif r.action == "cancel":
+                        r.result = await self._cancel_plan(s, eng, plan)
                     elif r.action == "resync":
                         r.result = json.dumps(await resync.resync_plan(s, eng, plan), ensure_ascii=False, default=str)[:300]
                     elif r.action == "timestop_stop":
@@ -202,11 +218,86 @@ class PlanExecutor:
                         raise ValueError("알 수 없는 요청")
                     r.status = "done"
                 except Exception as exc:  # noqa: BLE001
-                    r.status, r.result = "failed", f"{exc.__class__.__name__}: {exc}"[:300]
+                    if r.action == "cancel":     # 화면에 그대로 보이는 글 · 예외 이름을 떼고 쉬운 말로 (다른 요청은 그대로)
+                        msg = str(exc) if isinstance(exc, ValueError) else "토스와 통신하지 못해 빼지 않았습니다 · 잠시 뒤 다시 시도하십시오." + _CANCEL_TAIL
+                        r.status, r.result = "failed", msg[:300]
+                    else:
+                        r.status, r.result = "failed", f"{exc.__class__.__name__}: {exc}"[:300]
                 r.done_at = utcnow()
         return len(ids)
 
+    async def _cancel_plan(self, s, eng, plan: Plan) -> str:
+        """「목록에서 빼기」 (APPROVED 만). 주문이 토스에 남은 채 CANCELLED 가 되는 길을 막는다.
+        순서: 아직 APPROVED 인지 다시 봄 → 대기 매수 취소 → 같은 세션(트랜잭션)에서 다시 확인
+        (살아 있는 다리 0 · 결과 모르는 주문 줄 0 · 체결 0) → 모두 맞을 때만 CANCELLED.
+        하나라도 남으면 상태를 바꾸지 않고 ValueError(사유)를 올려 요청을 failed 로 남긴다."""
+        from sqlalchemy import func
+
+        from . import orderbook as ob
+        from .models import PlanFill
+
+        if plan.state != state.APPROVED:
+            raise ValueError(f"이미 「{_STATE_KO.get(plan.state, plan.state)}」 단계라 빼지 않았습니다 (주문이 나갔을 수 있어 정지 · 정리 흐름을 쓰십시오)")
+        armed = list(await s.scalars(select(PlanLeg.id).where(          # 이번 취소 전에 토스에 걸려 있던 매수 다리
+            PlanLeg.plan_id == plan.id, PlanLeg.role == "buy", PlanLeg.status == "WATCHING", PlanLeg.toss_id.is_not(None))))
+        await eng._cancel_pending_buys(s, plan)
+        await s.refresh(plan)
+        if plan.state != state.APPROVED:
+            raise ValueError(f"취소하는 사이 「{_STATE_KO.get(plan.state, plan.state)}」 단계로 바뀌어 빼지 않았습니다")
+        live = list(await s.scalars(select(PlanLeg).where(
+            PlanLeg.plan_id == plan.id, PlanLeg.status.in_(("WATCHING", "TRIGGERED", "UNCERTAIN", "FILLED")))))
+        unknown = await ob.unresolved_lines(s, plan.id)
+        filled = int(await s.scalar(select(func.coalesce(func.sum(PlanFill.qty), 0)).where(PlanFill.plan_id == plan.id)) or 0)
+        why = []
+        if live:
+            why.append("살아 있거나 체결된 주문 다리 " + ", ".join(f"{_leg_ko(l.role, l.seq)}({_LEG_STATUS_KO.get(l.status, l.status)})" for l in live))
+        if unknown:
+            why.append(f"결과를 모르는 주문 줄 {len(unknown)}건")
+        if filled:
+            why.append(f"체결 수량 {filled}주")
+        unconfirmed, more = await self._unconfirmed_closed_buys(s, eng, plan)      # 토스에서 닫힘을 한 번 더 읽어 확인
+        why += more
+        if why:
+            # 막을 때는 엔진이 다음 걸음에 새 매수를 내지 못하게 장부를 되돌린다 (변경은 예외 전에 · process_requests 세션이 예외를 안에서 잡아 commit 한다)
+            for leg in list(await s.scalars(select(PlanLeg).where(PlanLeg.id.in_([i for i in armed if i in unconfirmed])))):
+                if leg.status == "CANCELED":
+                    leg.status = "WATCHING"          # 다음 걸음 _place_buy 가 이 다리를 돌려주고 sync_orders 가 토스와 다시 맞춘다
+            if filled:
+                await state.transition(s, plan, state.ENTRY_ARMED, reason="빼기 중 체결 확인 · 보유로 넘김")
+            await state.event(s, plan.id, "cancel_blocked", " · ".join(why))
+            raise ValueError("빼지 않았습니다 · " + " · ".join(why) + "." + _CANCEL_TAIL)
+        await state.transition(s, plan, state.CANCELLED, reason="화면에서 뺌")
+        await drafts.mark_user_removed(s, plan)
+        return "빼기 완료 (걸린 주문 없음 확인)"
+
     # ── 한 바퀴 ──
+    async def _unconfirmed_closed_buys(self, s, eng, plan: Plan) -> tuple[set, list[str]]:
+        """토스 주문 번호가 있는 매수 다리를 CANCELLED 직전에 토스에서 다시 읽는다 (엔진의 단건 조회 gate.cond_get · limit_get 재사용).
+        닫힘(취소 · 만료 · 거절)이고 체결 0 이 아니면 사유를 돌려준다. 빈 조회 · 읽기 오류도 「닫힘을 확인하지 못함」이다."""
+        why: list[str] = []
+        bad: set = set()                                  # 닫힘을 확인하지 못한 다리 id
+        legs = await s.scalars(select(PlanLeg).where(PlanLeg.plan_id == plan.id, PlanLeg.role == "buy", PlanLeg.toss_id.is_not(None)))
+        for leg in list(legs):
+            name = _leg_ko(leg.role, leg.seq)
+            try:
+                g = await (eng.gate.limit_get(s, leg.toss_id) if leg.kind == "limit" else eng.gate.cond_get(s, leg.toss_id))
+            except Exception:  # noqa: BLE001 — 읽기 오류도 막는다
+                bad.add(leg.id)
+                why.append(f"{name} 주문을 토스에서 읽지 못해 닫혔는지 확인하지 못함")
+                continue
+            if not g:
+                bad.add(leg.id)
+                why.append(f"{name} 주문이 토스에서 조회되지 않아 닫혔는지 확인하지 못함")
+                continue
+            st = str(g.get("status") or "UNKNOWN").upper()
+            if st not in _CLOSED_AT_TOSS:
+                bad.add(leg.id)
+                why.append(f"{name} 주문이 토스에서 닫혔는지 확인하지 못함 (토스 상태 {_LEG_STATUS_KO.get(st, st)})")
+            elif int(g.get("filled") or 0) > 0:
+                bad.add(leg.id)
+                why.append(f"{name} 주문에 체결 {int(g.get('filled'))}주가 있음")
+        return bad, why
+
     async def tick_once(self) -> None:
         await self.handle_switch_changes()
         await self.process_requests()

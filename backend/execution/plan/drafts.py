@@ -296,6 +296,49 @@ def decide(symbol: str, data: dict, today: date, *, open_plan: bool = False,
     return DraftDecision(symbol, "create", warnings=warn, window=w, params=params)
 
 
+USER_REMOVED = "user_removed"
+
+
+async def mark_user_removed(s, plan) -> bool:
+    """자동 초안(source draft)을 화면에서 뺀 표시 (PlanEvent 한 줄 · DB 칸 추가 없음).
+    detail 에 그때 params 의 entry_window_end 를 남겨, 그 날이 지나기 전에는 같은 종목 초안을 다시 만들지 않는다.
+    진입 창 끝을 모르면 기간을 정할 수 없어 표시하지 않는다(False). 전환 사유 글자로 판단하지 않는다."""
+    import json as _json
+
+    from .engine import params_of
+    from . import state as _state
+
+    if plan.source != "draft":
+        return False
+    end = params_of(plan).get("entry_window_end")
+    if not end:
+        return False
+    await _state.event(s, plan.id, USER_REMOVED, _json.dumps({"entry_window_end": end}, ensure_ascii=False))
+    return True
+
+
+async def removed_until(s) -> dict:
+    """종목 → 화면에서 뺀 자동 초안의 진입 창 끝(날짜) 중 가장 늦은 것."""
+    import json as _json
+
+    from sqlalchemy import select
+
+    from .engine import parse_dt
+    from .models import Plan, PlanEvent
+
+    rows = await s.execute(select(Plan.symbol, PlanEvent.detail).join(PlanEvent, PlanEvent.plan_id == Plan.id)
+                           .where(PlanEvent.kind == USER_REMOVED))
+    out: dict = {}
+    for sym, detail in rows:
+        try:
+            end = parse_dt(_json.loads(detail)["entry_window_end"]).date()
+        except Exception:  # noqa: BLE001 · 읽을 수 없는 표시는 무시(막지 않는다)
+            continue
+        if sym not in out or end > out[sym]:
+            out[sym] = end
+    return out
+
+
 def _label(symbol: str, names: Optional[dict]) -> str:
     """미국 종목 `티커 · 회사명` (이름을 모르면 티커만). 알림 본문 전용 · 제목에는 쓰지 않는다."""
     from backend.services import alert_text as at
@@ -333,6 +376,7 @@ async def run_draft_cycle(s, eng, *, today: date, symbols: list, loader: Candida
     decisions: list[DraftDecision] = []
     expired: list[str] = []
     existing = {p.symbol: p for p in await s.scalars(select(Plan).where(Plan.source == "draft", Plan.state == state.DRAFT))}
+    removed = await removed_until(s)                                # 화면에서 뺀 자동 초안 · 진입 창이 끝나기 전에는 다시 만들지 않음
     for sym, plan in list(existing.items()):                        # 만료: 창이 닫힌 초안
         end = params_of(plan).get("entry_window_end")
         if end and parse_dt(end).date() < today:
@@ -356,6 +400,9 @@ async def run_draft_cycle(s, eng, *, today: date, symbols: list, loader: Candida
             pp["warnings"], pp["rationale"] = d.params["warnings"], d.params["rationale"]
             set_params(plan, pp)
             d.action = "update"
+        elif d.action == "create" and removed.get(sym) is not None and removed[sym] >= today:
+            d = DraftDecision(sym, "skip", window=d.window,       # exclude 가 아니라 skip · 텔레그램 요약 「제외:」 에 나오지 않는다
+                              warnings=d.warnings + ["화면에서 뺀 초안 · 진입 창이 끝날 때까지 다시 만들지 않음"])
         elif d.action == "create":
             await eng.create_draft(s, symbol=sym, mode=mode, params=d.params, source="draft")
         elif plan is not None and d.action == "exclude":      # 자료가 잠깐 비었다고(skip) 대표가 고친 초안을 지우지 않는다
