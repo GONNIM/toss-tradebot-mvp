@@ -326,8 +326,8 @@ export default function PlanDetailPage() {
   async function removeFromList() {
     const approved = p?.state === "APPROVED";
     const ask = approved
-      ? "이 계획을 목록에서 뺍니다. 실행기가 걸린 매수 주문이 없는 것을 확인한 뒤에만 뺍니다. 주문이 남아 있으면 빼지 않습니다. 빼지 못하면 계획은 그대로 진행합니다. 멈추려면 정지를 쓰십시오. 진행할까요?"
-      : "이 초안을 목록에서 뺍니다. 진행할까요?";
+      ? "이 계획을 끝내고 「끝난 계획」으로 옮깁니다. 되돌릴 수 없습니다. 실행기가 걸린 매수 주문이 없는 것을 확인한 뒤에만 뺍니다. 주문이 남아 있으면 빼지 않고, 계획은 그대로 진행합니다. 멈추려면 정지를 쓰십시오. 진행할까요?"
+      : "이 초안을 끝내고 「끝난 계획」으로 옮깁니다. 되돌릴 수 없습니다. 진행할까요?";
     if (!window.confirm(ask)) return;
     setRemoveBusy(true);
     setEditErr(null);
@@ -420,7 +420,14 @@ export default function PlanDetailPage() {
     num(invalid) !== null && (num(invalid) ?? 0) > 0;
 
   const challengeAction = isAdopt ? "adopt" : "approve";
-  const noLiveWarn = "실거래 꺼짐 · 주문 안 냄: 실거래 스위치가 꺼져 있으면 승인은 저장되지만 주문은 나가지 않습니다 (관리자 설정에서 켭니다).";
+  // 스위치 값은 위쪽 띠(ModeBand)와 같은 usePlanStatus 에서 읽는다. 읽지 못했으면(로딩·오류) 단정하지 않고 조건문으로만 안내한다.
+  const liveKnown = !!status.data;
+  const showNoLiveWarn = liveOff || !liveKnown;
+  const noLiveWarn = liveOff
+    ? "실거래 꺼짐 · 주문 안 냄: 실거래 스위치가 꺼져 있어 승인은 저장되지만 주문은 나가지 않습니다 (관리자 설정에서 켭니다)."
+    : "실거래 스위치가 꺼져 있으면 승인은 저장되지만 주문은 나가지 않습니다.";
+  const stopVisible = HALTABLE.includes(p.state) && p.state !== "ADOPT_PENDING";
+  const removeVisible = p.state === "DRAFT" || p.state === "APPROVED";
 
   return (
     <div className="space-y-4">
@@ -521,7 +528,7 @@ export default function PlanDetailPage() {
           <AdoptList adopt={adopt} />
         </section>
       )}
-      {p.state === "DRAFT" && !isPaper && <Notice testid="no-live-warn">{noLiveWarn}</Notice>}
+      {p.state === "DRAFT" && !isPaper && showNoLiveWarn && <Notice testid="no-live-warn">{noLiveWarn}</Notice>}
 
       <section aria-label="계획 값" className="rounded-[14px] border border-border bg-card px-3">
         <dl>
@@ -639,12 +646,12 @@ export default function PlanDetailPage() {
               시간 손절 중지
             </button>
           )}
-          {HALTABLE.includes(p.state) && p.state !== "ADOPT_PENDING" && (
+          {stopVisible && (
             <button type="button" onClick={() => setDlg("stop")} aria-label={p.state === "ADOPT_PENDING" ? "인수 취소로 정지" : "이 계획 정지"} data-testid="btn-stop" className={BTN_WARN}>
               {p.state === "ADOPT_PENDING" ? "정지 (인수 취소)" : "이 계획 정지"}
             </button>
           )}
-          {(p.state === "DRAFT" || p.state === "APPROVED") && (
+          {removeVisible && (
             <button type="button" onClick={removeFromList} disabled={removeBusy} aria-label="목록에서 빼기" data-testid="btn-remove" className={BTN_LINE}>
               {removeBusy ? "요청 중" : "목록에서 빼기"}
             </button>
@@ -657,7 +664,15 @@ export default function PlanDetailPage() {
         </div>
         {editErr && <Notice tone="warn" testid="edit-error">{editErr}</Notice>}
         <p className="text-xs text-muted-foreground">실거래 · 모의 스위치와 비상 정지는 이 화면에서 바꾸지 않습니다. 관리자 설정의 「계획 실행기」 칸에서 바꿉니다.</p>
-        <p className="text-xs text-muted-foreground">「이 계획 정지」 는 새 등록과 매수를 멈추고 대기 중인 매수를 취소합니다. 걸린 매도 주문은 지우지 않습니다.</p>
+        {removeVisible && (
+          <p data-testid="remove-note" className="text-xs text-muted-foreground">
+            「목록에서 빼기」 를 누르면 이 계획을 끝내고 「끝난 계획」으로 옮깁니다. 되돌릴 수 없습니다.
+            {p.state === "APPROVED" && " 실행기가 걸린 매수 주문이 없는 것을 확인한 뒤에만 빼고, 주문이 남아 있으면 빼지 않습니다."}
+          </p>
+        )}
+        {stopVisible && (
+          <p data-testid="stop-note" className="text-xs text-muted-foreground">「이 계획 정지」 는 새 등록과 매수를 멈추고 대기 중인 매수를 취소합니다. 걸린 매도 주문은 지우지 않습니다.</p>
+        )}
       </section>
 
       <section aria-label="이벤트 기록" className="space-y-2">
@@ -703,7 +718,7 @@ export default function PlanDetailPage() {
         onConfirm={doApprove}
       >
         {isPaper && <ValuesList values={d.approval_values} />}
-        {!isPaper && <Notice testid="dlg-approve-note">{noLiveWarn}</Notice>}
+        {!isPaper && showNoLiveWarn && <Notice testid="dlg-approve-note">{noLiveWarn}</Notice>}
         <Field label={`종목 이름을 직접 입력하십시오 (${p.symbol})`}>
           <input value={tickerIn} onChange={(e) => setTickerIn(e.target.value)} aria-label="승인할 종목 이름 직접 입력" data-testid="in-approve-ticker" className={INPUT} autoComplete="off" />
         </Field>
