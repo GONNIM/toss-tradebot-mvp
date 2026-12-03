@@ -12,7 +12,7 @@ import type { PlanRow } from "@/lib/plans";
 
 import { StockLabel } from "@/components/stock/StockLabel";
 import { useQuery } from "@tanstack/react-query";
-import { plansApi, MODE_LABEL, STATE_FLOW, STATE_LABEL, TERMINAL_STATES, TP1_MODE_LABEL, errText, kst, num, shares, usd } from "@/lib/plans";
+import { plansApi, MODE_LABEL, MODE_SHORT, STATE_FLOW, STATE_LABEL, TERMINAL_STATES, TP1_MODE_LABEL, errText, kst, num, shares, usd } from "@/lib/plans";
 import { usePlanStatus } from "@/components/plans/ModeBand";
 import { ADOPT_NAME, PRICE_NOTE, ladderLine } from "@/components/plans/planView";
 import { BTN_LINE, BTN_PRIMARY, CARD, Chip, Notice, StatCell, StatGrid } from "@/components/plans/ui";
@@ -103,7 +103,10 @@ function OpenGroups({ rows, openSyms, onToggle }: { rows: PlanRow[]; openSyms: R
           const g = by.get(sym)!;
           const shown = openSyms[sym] === true;
           const lead = g.reduce((a, b) => (stageRank(b.state) > stageRank(a.state) ? b : a));
-          const modes = Array.from(new Set(g.map((p) => MODE_LABEL[p.mode] ?? "알 수 없는 종류")));
+          const modeKeys = Array.from(new Set(g.map((p) => p.mode)));
+          // 종류가 하나면 긴 이름, 섞이면 짧은 이름을 「 / 」로 잇는다 (「모의 시험 · 토스 주문 없음」의 「 · 」와 헷갈리지 않게)
+          const modes = modeKeys.map((m) => (modeKeys.length > 1 ? MODE_SHORT[m] : MODE_LABEL[m]) ?? "알 수 없는 종류");
+          const modeSep = modeKeys.length > 1 ? " / " : " · ";
           const halted = g.some((p) => p.state === "HALTED");
           const panel = `plans-group-${sym}`;
           return (
@@ -120,7 +123,7 @@ function OpenGroups({ rows, openSyms, onToggle }: { rows: PlanRow[]; openSyms: R
                   <span className="text-base font-bold"><StockLabel code={sym} name={g[0].name} market="US" link={false} /></span>
                   <span className="text-sm tabular-nums text-muted-foreground">계획 {g.length}건</span>
                   <Chip tone={lead.state === "HALTED" ? "warn" : "on"}>{STATE_LABEL[lead.state] ?? "알 수 없는 단계"}</Chip>
-                  <span className="text-xs text-muted-foreground">{modes.join(" · ")}</span>
+                  <span className="text-xs text-muted-foreground">{modes.join(modeSep)}</span>
                   {halted && lead.state !== "HALTED" && <Chip tone="warn">{STATE_LABEL.HALTED}</Chip>}
                 </span>
                 <span className="shrink-0 text-sm font-medium text-primary">{shown ? "접기 ▲" : "펼치기 ▼"}</span>

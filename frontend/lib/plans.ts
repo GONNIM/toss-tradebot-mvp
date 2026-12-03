@@ -336,6 +336,13 @@ export const MODE_LABEL: Record<string, string> = {
   paper: "모의 시험 · 토스 주문 없음",
 };
 
+// 종목 묶음 줄에 종류가 둘 이상 섞일 때 쓰는 짧은 이름 (1202-02 · Fable 권고 ㄱ · 「 · 」 구분과 겹치지 않게)
+export const MODE_SHORT: Record<string, string> = {
+  live: "실전",
+  test: "실제 주문 시험",
+  paper: "모의 시험",
+};
+
 export const STATE_LABEL: Record<string, string> = {
   DRAFT: "초안",
   APPROVED: "승인됨",

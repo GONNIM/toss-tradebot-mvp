@@ -171,6 +171,10 @@ def test_1202_01_open_list_groups_by_symbol_and_closed_starts_collapsed():
     assert "aria-expanded={shown}" in s and "min-h-[44px]" in s
     assert "openSyms[sym] === true" in s
     assert "계획 {g.length}건" in s and "STATE_LABEL[lead.state]" in s and "modes.join" in s and "halted" in s
+    # 1202-02 · 종류가 섞이면 짧은 이름을 「 / 」로 잇는다 (Fable 권고 ㄱ)
+    assert "MODE_SHORT" in s and 'modeKeys.length > 1 ? " / " : " · "' in s and "modes.join(modeSep)" in s
+    lib = _src("lib/plans.ts")
+    assert 'paper: "모의 시험",' in lib and "export const MODE_SHORT" in lib
     # 1201-04 의 목록 전체 단추는 진행 중 목록에서 없앴다
     assert "plans-open-toggle" not in s and "collapsible" not in s
     assert 'data-testid="plans-open"' in s
