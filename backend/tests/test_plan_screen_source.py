@@ -199,7 +199,9 @@ def test_1203_02_remove_wording_and_live_warn_conditions():
     assert s.count("끝내고 「끝난 계획」으로 옮깁니다. 되돌릴 수 없습니다.") == 3  # 확인 창 2 + 단추 설명 1
     assert "이 초안을 목록에서 뺍니다. 진행할까요?" not in s
     # 3) 실거래 안내: 위쪽 띠와 같은 usePlanStatus 값 · 꺼짐 또는 못 읽음일 때만
-    assert "const liveOff = status.data?.switches.live === false;" in s
+    assert "const liveKnown = !!status.data && !status.error;" in s
+    assert "const liveOff = liveKnown && status.data?.switches.live === false;" in s
+    assert "const liveKnown = !!status.data;" not in s
     assert "const showNoLiveWarn = liveOff || !liveKnown;" in s
     assert 'showNoLiveWarn && <Notice testid="no-live-warn">' in s
     assert 'showNoLiveWarn && <Notice testid="dlg-approve-note">' in s
