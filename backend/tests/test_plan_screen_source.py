@@ -160,14 +160,23 @@ def test_no_real_names_or_secrets_in_new_files():
         assert not re.search(r"AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}", s), rel
 
 
-def test_1201_04_open_list_starts_collapsed():
-    """진행 중 계획 목록은 접힌 채 시작하고 단추로 펼친다 · 끝난 계획 목록은 그대로 펼쳐 둔다 (사용자 12/01)."""
+def test_1202_01_open_list_groups_by_symbol_and_closed_starts_collapsed():
+    """진행 중 계획은 종목별로 접고 펼친다(전체 단추 없음) · 끝난 계획은 기본 접힘 (사용자 12/02 · ㉢ ①)."""
     s = _src("app/plans/page.tsx")
-    assert 'title="진행 중 계획" rows={open} testid="plans-open" collapsible' in s
+    # 상위 state 에 종목 코드 열쇠로 펼침을 둔다 (20초 다시 읽기에도 유지)
+    assert "useState<Record<string, boolean>>({})" in s
+    assert "<OpenGroups rows={open} openSyms={openSyms} onToggle={toggleSym} />" in s
+    # 종목 줄 단추 · 접근성 · 처음엔 접힘
+    assert "plans-group-toggle-${sym}" in s
+    assert "aria-expanded={shown}" in s and "min-h-[44px]" in s
+    assert "openSyms[sym] === true" in s
+    assert "계획 {g.length}건" in s and "STATE_LABEL[lead.state]" in s and "modes.join" in s and "halted" in s
+    # 1201-04 의 목록 전체 단추는 진행 중 목록에서 없앴다
+    assert "plans-open-toggle" not in s and "collapsible" not in s
+    assert 'data-testid="plans-open"' in s
+    # 끝난 계획: 제목 줄 단추 · 기본 접힘
     assert 'title="끝난 계획" rows={closed} testid="plans-closed" />' in s
-    assert "useState(!collapsible)" in s
-    assert "aria-expanded={shown}" in s
-    assert "{shown && (" in s
+    assert "useState(false)" in s and "{shown && (" in s and "${testid}-toggle" in s
 
 
 def test_1201_05_activist_radar_tickers_link_to_stock():

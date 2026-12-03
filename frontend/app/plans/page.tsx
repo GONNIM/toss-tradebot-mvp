@@ -2,14 +2,17 @@
 
 // /plans · 계획 목록 (계획서 11절 · v4 8절)
 // 맨 위 한 줄(주문 나감/안 나감)과 상태 칩은 ModeBand(자세히). 걸린 조건주문 수 · 1차 익절 방식 · 마지막 현재가는 서버 값이고 null 이면 「확인 못 함」.
-// 1201-04 · 「진행 중 계획」 목록은 처음에 접혀 있고, 제목 줄 단추로 펼치고 접는다(사용자 12/01 「디폴트는 접기」 · 끝난 계획은 그대로).
+// 1201-04 · 「진행 중 계획」 목록은 처음에 접혀 있었다(사용자 12/01 「디폴트는 접기」).
+// 1202-01 · 사용자 12/02 「진행 중 계획 펼치기/접기는 전체가 아니라 종목별로」: 진행 중 계획을 종목으로 묶어 종목 줄마다 펼치고 접는다(처음엔 모두 접힘 · 펼침 상태는 종목 코드 열쇠로 이 페이지 state 에 두어 20초 다시 읽기에도 유지). 목록 전체 단추는 없앴다.
+//   ㉢ ① 「끝난 계획」은 기본 접힘이고 제목 줄 단추로 펼치고 접는다.
 // 카드 맨 위는 종목 이름표 · 종류 · 상태 칩이고, 그 바로 아래가 「언제」 칩(발표 · 매수 마감 · 시간 손절 시작 · 서버 when 값만 읽음 · 끝난 계획은 없음). 카드는 종목 · 살 값 · 팔 값 · 손절 값 · 수량 이름표 칸 네 개 (1116-01 B · 1125-01 에서 줄 → 칸으로). 손절은 계획의 손절 폭이 있으면 그 값, 없을 때만 기본 규칙.
 import Link from "next/link";
 import { useState } from "react";
+import type { PlanRow } from "@/lib/plans";
 
 import { StockLabel } from "@/components/stock/StockLabel";
 import { useQuery } from "@tanstack/react-query";
-import { plansApi, MODE_LABEL, STATE_LABEL, TERMINAL_STATES, TP1_MODE_LABEL, errText, kst, num, shares, usd } from "@/lib/plans";
+import { plansApi, MODE_LABEL, STATE_FLOW, STATE_LABEL, TERMINAL_STATES, TP1_MODE_LABEL, errText, kst, num, shares, usd } from "@/lib/plans";
 import { usePlanStatus } from "@/components/plans/ModeBand";
 import { ADOPT_NAME, PRICE_NOTE, ladderLine } from "@/components/plans/planView";
 import { BTN_LINE, BTN_PRIMARY, CARD, Chip, Notice, StatCell, StatGrid } from "@/components/plans/ui";
@@ -25,6 +28,8 @@ export default function PlansPage() {
   const rows = q.data?.plans ?? [];
   const open = rows.filter((p) => !TERMINAL_STATES.includes(p.state));
   const closed = rows.filter((p) => TERMINAL_STATES.includes(p.state));
+  const [openSyms, setOpenSyms] = useState<Record<string, boolean>>({}); // 종목 코드 → 펼침 (다시 읽어도 유지)
+  const toggleSym = (sym: string) => setOpenSyms((m) => ({ ...m, [sym]: !m[sym] }));
 
   return (
     <div className="space-y-4">
@@ -46,50 +51,111 @@ export default function PlansPage() {
       {q.error && <Notice tone="warn" testid="plans-error">{errText(q.error)}</Notice>}
       {q.data && rows.length === 0 && <Notice testid="plans-empty">아직 계획이 없습니다. 「새 계획」 으로 초안을 만들 수 있습니다.</Notice>}
 
-      {open.length > 0 && <PlanList title="진행 중 계획" rows={open} testid="plans-open" collapsible />}
+      {open.length > 0 && <OpenGroups rows={open} openSyms={openSyms} onToggle={toggleSym} />}
       {closed.length > 0 && <PlanList title="끝난 계획" rows={closed} testid="plans-closed" />}
     </div>
   );
 }
 
-function PlanList({ title, rows, testid, collapsible = false }: { title: string; rows: import("@/lib/plans").PlanRow[]; testid: string; collapsible?: boolean }) {
-  const [shown, setShown] = useState(!collapsible); // 접을 수 있는 목록은 접힌 채로 시작한다
-  const heading = (
-    <>
-      {title} <span className="text-sm font-normal tabular-nums text-muted-foreground">{rows.length}건</span>
-    </>
-  );
+function PlanList({ title, rows, testid }: { title: string; rows: PlanRow[]; testid: string }) {
+  const [shown, setShown] = useState(false); // 끝난 계획은 접힌 채로 시작한다 (1202-01)
   return (
     <section aria-label={title} className="space-y-2">
-      {collapsible ? (
-        <h2 className="text-base font-bold">
-          <button
-            type="button"
-            onClick={() => setShown((v) => !v)}
-            aria-expanded={shown}
-            aria-controls={testid}
-            data-testid={`${testid}-toggle`}
-            className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-2 text-left hover:bg-muted/50"
-          >
-            <span>{heading}</span>
-            <span className="shrink-0 text-sm font-medium text-primary">{shown ? "접기 ▲" : "펼치기 ▼"}</span>
-          </button>
-        </h2>
-      ) : (
-        <h2 className="text-base font-bold">{heading}</h2>
-      )}
+      <h2 className="text-base font-bold">
+        <button
+          type="button"
+          onClick={() => setShown((v) => !v)}
+          aria-expanded={shown}
+          aria-controls={testid}
+          data-testid={`${testid}-toggle`}
+          className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-2 text-left hover:bg-muted/50"
+        >
+          <span>
+            {title} <span className="text-sm font-normal tabular-nums text-muted-foreground">{rows.length}건</span>
+          </span>
+          <span className="shrink-0 text-sm font-medium text-primary">{shown ? "접기 ▲" : "펼치기 ▼"}</span>
+        </button>
+      </h2>
       {shown && (
-      <ul id={testid} data-testid={testid} className="space-y-3">
-        {rows.map((p) => {
-          const qty = p.params.qty ?? p.params.adopt?.qty;
-          const warn = p.state === "HALTED";
-          const adopt = p.source === "adopt";
-          const lad = ladderLine(p.params);
-          const stopVal = lad.text.replace(/^손절: 평균 매수가 기준 /, "").replace(/ \(기본 규칙\)$/, "");
-          const qtyOk = num(qty) !== null && (num(qty) ?? 0) > 0;
-          const terminal = TERMINAL_STATES.includes(p.state);
+        <ul id={testid} data-testid={testid} className="space-y-3">
+          {rows.map((p) => <PlanCard key={p.id} p={p} />)}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+// 진행 중 계획을 종목(symbol)으로 묶는다. 종목 순서는 목록에 처음 나온 순서.
+function OpenGroups({ rows, openSyms, onToggle }: { rows: PlanRow[]; openSyms: Record<string, boolean>; onToggle: (sym: string) => void }) {
+  const order: string[] = [];
+  const by = new Map<string, PlanRow[]>();
+  for (const p of rows) {
+    if (!by.has(p.symbol)) { by.set(p.symbol, []); order.push(p.symbol); }
+    by.get(p.symbol)!.push(p);
+  }
+  return (
+    <section aria-label="진행 중 계획" className="space-y-2">
+      <h2 className="text-base font-bold">
+        진행 중 계획 <span className="text-sm font-normal tabular-nums text-muted-foreground">{rows.length}건 · 종목 {order.length}개</span>
+      </h2>
+      <ul data-testid="plans-open" className="space-y-3">
+        {order.map((sym) => {
+          const g = by.get(sym)!;
+          const shown = openSyms[sym] === true;
+          const lead = g.reduce((a, b) => (stageRank(b.state) > stageRank(a.state) ? b : a));
+          const modes = Array.from(new Set(g.map((p) => MODE_LABEL[p.mode] ?? "알 수 없는 종류")));
+          const halted = g.some((p) => p.state === "HALTED");
+          const panel = `plans-group-${sym}`;
           return (
-            <li key={p.id}>
+            <li key={sym} className="space-y-2" data-testid={`plans-group-${sym}`}>
+              <button
+                type="button"
+                onClick={() => onToggle(sym)}
+                aria-expanded={shown}
+                aria-controls={panel}
+                data-testid={`plans-group-toggle-${sym}`}
+                className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-border bg-card px-4 py-2 text-left hover:bg-muted/50"
+              >
+                <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="text-base font-bold"><StockLabel code={sym} name={g[0].name} market="US" link={false} /></span>
+                  <span className="text-sm tabular-nums text-muted-foreground">계획 {g.length}건</span>
+                  <Chip tone={lead.state === "HALTED" ? "warn" : "on"}>{STATE_LABEL[lead.state] ?? "알 수 없는 단계"}</Chip>
+                  <span className="text-xs text-muted-foreground">{modes.join(" · ")}</span>
+                  {halted && lead.state !== "HALTED" && <Chip tone="warn">{STATE_LABEL.HALTED}</Chip>}
+                </span>
+                <span className="shrink-0 text-sm font-medium text-primary">{shown ? "접기 ▲" : "펼치기 ▼"}</span>
+              </button>
+              {shown && (
+                <ul id={panel} className="space-y-3">
+                  {g.map((p) => <PlanCard key={p.id} p={p} />)}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+// 가장 앞선 단계 (STATE_FLOW 순서 · 정지 · 인수 대기는 흐름 밖이라 따로 매김)
+function stageRank(state: string): number {
+  const i = STATE_FLOW.indexOf(state);
+  if (i >= 0) return i + 1;
+  if (state === "ENTRY_RETRY") return STATE_FLOW.indexOf("ENTRY_ARMED") + 1;
+  return 0; // ADOPT_PENDING · HALTED 등
+}
+
+function PlanCard({ p }: { p: PlanRow }) {
+  const qty = p.params.qty ?? p.params.adopt?.qty;
+  const warn = p.state === "HALTED";
+  const adopt = p.source === "adopt";
+  const lad = ladderLine(p.params);
+  const stopVal = lad.text.replace(/^손절: 평균 매수가 기준 /, "").replace(/ \(기본 규칙\)$/, "");
+  const qtyOk = num(qty) !== null && (num(qty) ?? 0) > 0;
+  const terminal = TERMINAL_STATES.includes(p.state);
+  return (
+    <li>
               <Link href={`/plans/${p.id}`} aria-label={`계획 ${p.id} ${p.symbol} 상세`} data-testid={`plan-row-${p.id}`} className={`${CARD} min-h-[44px] space-y-3`}>
                 <span className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
                   <span className="min-w-0 space-y-0.5">
@@ -124,10 +190,6 @@ function PlanList({ title, rows, testid, collapsible = false }: { title: string;
                 <span className="block text-xs text-muted-foreground" data-testid={`row-note-${p.id}`}>{PRICE_NOTE}</span>
               </Link>
             </li>
-          );
-        })}
-      </ul>
-      )}
-    </section>
+          
   );
 }
