@@ -188,3 +188,23 @@ def test_1201_05_activist_radar_tickers_link_to_stock():
     s = _src("app/activist-radar/page.tsx")
     assert s.count("<StockLink ticker={e.target_ticker}") == 2
     assert "<StockLink ticker={g.target_ticker}" in s
+
+
+def test_1203_02_remove_wording_and_live_warn_conditions():
+    """1203-02 · 빼기 설명 · 확인 창 문구 · 실거래 안내는 스위치가 꺼졌거나 못 읽었을 때만 · 정지 안내는 정지 단추가 보일 때만."""
+    s = _src("app/plans/[id]/page.tsx")
+    # 1) 단추 가까이 설명 (되돌릴 수 없음 · 끝난 계획)
+    assert 'data-testid="remove-note"' in s and "되돌릴 수 없습니다." in s and "{removeVisible && (" in s
+    # 2) 확인 창: 초안 · 승인됨 모두 되돌릴 수 없음
+    assert s.count("끝내고 「끝난 계획」으로 옮깁니다. 되돌릴 수 없습니다.") == 3  # 확인 창 2 + 단추 설명 1
+    assert "이 초안을 목록에서 뺍니다. 진행할까요?" not in s
+    # 3) 실거래 안내: 위쪽 띠와 같은 usePlanStatus 값 · 꺼짐 또는 못 읽음일 때만
+    assert "const liveOff = status.data?.switches.live === false;" in s
+    assert "const showNoLiveWarn = liveOff || !liveKnown;" in s
+    assert 'showNoLiveWarn && <Notice testid="no-live-warn">' in s
+    assert 'showNoLiveWarn && <Notice testid="dlg-approve-note">' in s
+    assert '"실거래 스위치가 꺼져 있으면 승인은 저장되지만 주문은 나가지 않습니다."' in s
+    # 4) 정지 안내는 정지 단추와 같은 조건
+    assert 'const stopVisible = HALTABLE.includes(p.state) && p.state !== "ADOPT_PENDING";' in s
+    assert "{stopVisible && (\n            <button" in s
+    assert '{stopVisible && (\n          <p data-testid="stop-note"' in s
