@@ -45,6 +45,13 @@ function legName(raw: string): string {
   return m ? `${ROLE_LABEL[m[1]] ?? m[1]} ${m[2]}번` : raw;
 }
 
+/** 빼기 요청이 1분 넘게 대기 중이면 실행기 확인이 늦은 것 (서버 시각은 UTC 로 오므로 Z 를 붙여 읽는다) */
+function cancelPendingLate(r: { status: string; ts: string }): boolean {
+  if (r.status !== "pending") return false;
+  const t = Date.parse(/(Z|[+-]\d\d:?\d\d)$/.test(r.ts) ? r.ts : `${r.ts}Z`);
+  return Number.isFinite(t) && Date.now() - t > 60_000;
+}
+
 function reasonKo(reason: string): string {
   const m = /^approved by (.+)$/.exec(reason);
   return m ? `${m[1]} 승인` : reason;
@@ -319,7 +326,7 @@ export default function PlanDetailPage() {
   async function removeFromList() {
     const approved = p?.state === "APPROVED";
     const ask = approved
-      ? "이 계획을 목록에서 뺍니다. 실행기가 걸린 매수 주문이 없는 것을 확인한 뒤에만 뺍니다. 주문이 남아 있으면 빼지 않습니다. 진행할까요?"
+      ? "이 계획을 목록에서 뺍니다. 실행기가 걸린 매수 주문이 없는 것을 확인한 뒤에만 뺍니다. 주문이 남아 있으면 빼지 않습니다. 빼지 못하면 계획은 그대로 진행합니다. 멈추려면 정지를 쓰십시오. 진행할까요?"
       : "이 초안을 목록에서 뺍니다. 진행할까요?";
     if (!window.confirm(ask)) return;
     setRemoveBusy(true);
@@ -500,10 +507,11 @@ export default function PlanDetailPage() {
       <UnknownOrdersPanel planId={id} count={d.unknown_orders ?? 0} isPaper={isPaper} guard={guarded} onChanged={refresh} />
 
       {msg && <Notice testid="detail-msg">{msg}</Notice>}
-      {p.state === "APPROVED" && d.cancel_request && (
-        <Notice tone={d.cancel_request.status === "failed" ? "warn" : "plain"} testid="cancel-request">
-          {d.cancel_request.status === "pending" && "빼기 요청을 실행기가 확인하는 중입니다. 걸린 매수 주문이 없는 것을 확인한 뒤에만 뺍니다."}
-          {d.cancel_request.status === "failed" && `빼지 못했습니다 · ${d.cancel_request.result ?? "까닭을 남기지 못했습니다"}`}
+      {d.cancel_request && (
+        <Notice tone={d.cancel_request.status === "failed" || cancelPendingLate(d.cancel_request) ? "warn" : "plain"} testid="cancel-request">
+          {d.cancel_request.status === "pending" && !cancelPendingLate(d.cancel_request) && "빼기 요청을 실행기가 확인하는 중입니다. 걸린 매수 주문이 없는 것을 확인한 뒤에만 뺍니다."}
+          {d.cancel_request.status === "pending" && cancelPendingLate(d.cancel_request) && "실행기 확인이 늦습니다. 요청은 남아 있고 실행기가 돌아오면 확인합니다. 빼지 못하면 계획은 그대로 진행합니다. 멈추려면 정지를 쓰십시오."}
+          {d.cancel_request.status === "failed" && `빼지 못했습니다 · ${d.cancel_request.result ?? "까닭을 남기지 못했습니다"} 빼지 못하면 계획은 그대로 진행합니다. 멈추려면 정지를 쓰십시오.`}
           {d.cancel_request.status === "done" && "빼기 요청을 처리했습니다."}
         </Notice>
       )}

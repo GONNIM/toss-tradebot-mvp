@@ -14,7 +14,7 @@ from backend.execution.plan.brokers import PaperRaw
 from backend.execution.plan.models import Plan, PlanEvent, PlanFill, PlanLeg, PlanOrderBook, PlanRequest
 from backend.execution.plan.runner import PlanExecutor
 from backend.services.db import get_session
-from backend.tests.plan_fakes import FakeRaw, make_engine, plan_db  # noqa: F401
+from backend.tests.plan_fakes import D, FakeRaw, make_engine, plan_db  # noqa: F401
 
 TOKEN = "plan_cancel_test_token_32_chars_long_0"
 OK_ORIGIN = {"Origin": "http://localhost:4000"}
@@ -99,9 +99,10 @@ async def test_draft_is_cancelled_at_once_with_reason(api):
 
 
 async def test_approved_is_queued_and_not_changed_by_the_api(api, monkeypatch):
-    from backend.execution.plan import runner
+    from backend.execution.plan import heartbeat
 
-    monkeypatch.setattr(runner, "executor_enabled", lambda: True)
+    async with get_session() as s:
+        await heartbeat.write(s)                                  # 실행기가 방금 기록을 남김
     pid = await mk(state.APPROVED)
     r = await api.post(f"/api/v1/plans/{pid}/cancel", headers=hdr())
     assert r.status_code == 200 and r.json()["executor_enabled"] is True and r.json()["queued"]
@@ -113,12 +114,16 @@ async def test_approved_is_queued_and_not_changed_by_the_api(api, monkeypatch):
 
 
 async def test_approved_tells_when_executor_is_off(api, monkeypatch):
-    from backend.execution.plan import runner
+    from backend.execution.plan import heartbeat
+    from backend.execution.plan.models import utcnow
 
-    monkeypatch.setattr(runner, "executor_enabled", lambda: False)
     pid = await mk(state.APPROVED)
+    r = (await api.post(f"/api/v1/plans/{pid}/cancel", headers=hdr())).json()            # 기록이 한 번도 없음
+    assert r["executor_enabled"] is False and "응답하지 않아" in r["message"] and "정지" in r["message"]
+    async with get_session() as s:
+        await heartbeat.write(s, now=utcnow() - timedelta(seconds=300))                  # 5분 낡음
     r = (await api.post(f"/api/v1/plans/{pid}/cancel", headers=hdr())).json()
-    assert r["executor_enabled"] is False and "꺼져" in r["message"]
+    assert r["executor_enabled"] is False and r["heartbeat_age_sec"] >= 300
 
 
 @pytest.mark.parametrize("st", [state.ENTRY_ARMED, state.ENTRY_RETRY, state.HOLDING, state.TP1_WAIT, state.TRAILING,
@@ -161,7 +166,7 @@ async def test_buy_leg_still_watching_blocks_cancel(plan_db):
 
     pid = await mk(state.APPROVED, legs=("WATCHING",))
     st, status, result = await run_cancel(pid, lambda eng: setattr(eng, "_cancel_pending_buys", lambda s, p: noop(s, p)))
-    assert (st, status) == (state.APPROVED, "failed") and "buy1:WATCHING" in result    # 취소가 안 먹으면 바꾸지 않는다
+    assert (st, status) == (state.APPROVED, "failed") and "매수 1번(감시 중)" in result and "ValueError" not in result    # 취소가 안 먹으면 바꾸지 않는다
     async with get_session() as s:
         assert (await s.scalars(select(PlanEvent).where(PlanEvent.plan_id == pid, PlanEvent.kind == "cancel_blocked"))).first()
 
@@ -169,7 +174,7 @@ async def test_buy_leg_still_watching_blocks_cancel(plan_db):
 async def test_uncertain_buy_leg_blocks_cancel(plan_db):
     pid = await mk(state.APPROVED, legs=("UNCERTAIN",))
     st, status, result = await run_cancel(pid)
-    assert (st, status) == (state.APPROVED, "failed") and "UNCERTAIN" in result
+    assert (st, status) == (state.APPROVED, "failed") and "결과 확인 필요" in result
 
 
 async def test_unresolved_order_line_blocks_cancel(plan_db):
@@ -190,7 +195,7 @@ async def test_fill_quantity_blocks_cancel(plan_db):
 async def test_state_already_changed_is_not_cancelled(plan_db):
     pid = await mk(state.ENTRY_ARMED)                                            # 요청을 넣은 뒤 엔진이 먼저 진행한 경우
     st, status, result = await run_cancel(pid)
-    assert (st, status) == (state.ENTRY_ARMED, "failed") and "ENTRY_ARMED" in result
+    assert (st, status) == (state.ENTRY_ARMED, "failed") and "매수 대기" in result
 
 
 async def test_state_changes_while_cancelling_is_not_cancelled(plan_db):
@@ -259,3 +264,75 @@ async def test_manual_draft_removal_leaves_no_block_and_executor_cancel_marks_au
     assert (st, status) == (state.CANCELLED, "done")
     async with get_session() as s:
         assert (await s.scalars(select(PlanEvent).where(PlanEvent.plan_id == auto, PlanEvent.kind == "user_removed"))).one()
+
+
+# ── 토스에서 닫힘 확인 (Fable 막음 1) ─────────────────────────────
+
+async def mk_toss_leg(status="WATCHING", toss_id="C1"):
+    """토스 주문 번호가 있는 매수 다리 · 가짜 토스에 같은 번호의 조건주문을 둔다."""
+    raw = FakeRaw()
+    raw.conds[toss_id] = dict(id=toss_id, status="WATCHING", symbol="TESTA", side="BUY", qty=60, watch=D("9.5"),
+                              order=D("9.5"), client_id="c", order_id=None, filled=0, remaining=60, avg=None, expire="x")
+    eng = make_engine(raw)
+    async with get_session() as s:
+        p = await eng.create_draft(s, symbol="TESTA", mode="live", params=dict(PARAMS), source="manual")
+        p.state = state.APPROVED
+        s.add(PlanLeg(plan_id=p.id, role="buy", seq=1, side="BUY", qty=60, watch_price=9.5, order_price=9.5,
+                      status=status, kind="cond", toss_id=toss_id, client_order_id="c"))
+        await s.flush()
+        return p.id, raw
+
+
+async def run_with_raw(pid, raw):
+    async def notify(*a):
+        return None
+
+    eng = make_engine(raw)
+    ex = PlanExecutor(real_engine=eng, paper_engine=eng, paper_raw=PaperRaw(lambda s: None), notify=notify)
+    await queue_cancel(pid)
+    await ex.process_requests()
+    async with get_session() as s:
+        p = await s.get(Plan, pid)
+        req = (await s.scalars(select(PlanRequest).where(PlanRequest.plan_id == pid))).one()
+        leg = (await s.scalars(select(PlanLeg).where(PlanLeg.plan_id == pid))).one()
+        return p.state, req.status, req.result, leg.status
+
+
+async def test_toss_cancel_error_keeps_plan_and_leg(plan_db):
+    pid, raw = await mk_toss_leg()
+    raw.cancel_fail = True                                                       # 토스 취소가 오류
+    st, status, result, leg = await run_with_raw(pid, raw)
+    assert (st, status, leg) == (state.APPROVED, "failed", "WATCHING")
+    assert "ExecutionError" not in result and "토스와 통신하지 못해" in result
+
+
+async def test_toss_cancel_then_read_canceled_is_cancelled(plan_db):
+    pid, raw = await mk_toss_leg()
+    st, status, _, leg = await run_with_raw(pid, raw)                            # 가짜 취소가 CANCELED 로 바꿈 → 뒤 읽기 CANCELED
+    assert (st, status, leg) == (state.CANCELLED, "done", "CANCELED")
+
+
+async def test_read_after_cancel_triggered_blocks(plan_db):
+    pid, raw = await mk_toss_leg()
+
+    async def cancel_accepted_only(s, cond_id):                                  # 접수만 되고 실제로는 조건이 닿음
+        raw.conds[cond_id]["status"] = "TRIGGERED"
+
+    raw.cond_cancel = cancel_accepted_only
+    st, status, result, _ = await run_with_raw(pid, raw)
+    assert (st, status) == (state.APPROVED, "failed") and "닫혔는지 확인하지 못함" in result and "정지" in result
+    async with get_session() as s:
+        assert (await s.scalars(select(PlanEvent).where(PlanEvent.plan_id == pid, PlanEvent.kind == "cancel_blocked"))).first()
+
+
+async def test_read_after_cancel_empty_blocks(plan_db):
+    pid, raw = await mk_toss_leg()
+    orig = raw.cond_cancel
+
+    async def cancel_then_blind(s, cond_id):
+        await orig(s, cond_id)
+        raw.get_blind.add(cond_id)                                               # 취소 뒤 단건 조회가 빈 값
+
+    raw.cond_cancel = cancel_then_blind
+    st, status, result, _ = await run_with_raw(pid, raw)
+    assert (st, status) == (state.APPROVED, "failed") and "조회되지 않아" in result

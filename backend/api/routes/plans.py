@@ -429,15 +429,14 @@ async def cancel_plan(plan_id: int, src: str = Depends(require_plan_write)) -> d
                 await drafts.mark_user_removed(s, p)
                 return {"cancelled": True, "plan": _plan_json(p)}
             if p.state == state.APPROVED:
-                from backend.execution.plan.runner import executor_enabled
-
                 pending = await s.scalar(select(PlanRequest).where(
                     PlanRequest.plan_id == p.id, PlanRequest.action == "cancel", PlanRequest.status == "pending").limit(1))
                 req = pending or await _queue(s, p, "cancel", src)
-                on = executor_enabled()
-                return {"queued": req.id, "executor_enabled": on,
-                        "message": "실행기가 걸린 매수 주문이 없는 것을 확인한 뒤 뺍니다." if on else
-                        "실행기가 꺼져 있어 요청이 처리되지 않습니다. 실행기가 켜지면 확인한 뒤 뺍니다."}
+                age = await heartbeat.age_seconds(s)          # 환경변수가 아니라 실행기가 실제로 살아 있는지(하트비트 나이)로 고른다
+                on = age is not None and age <= heartbeat.STALE_AFTER.total_seconds()
+                return {"queued": req.id, "executor_enabled": on, "heartbeat_age_sec": age,
+                        "message": "실행기가 걸린 매수 주문이 없는 것을 확인한 뒤 뺍니다. 빼지 못하면 계획은 그대로 진행합니다. 멈추려면 정지를 쓰십시오." if on else
+                        "실행기가 응답하지 않아 요청이 바로 처리되지 않습니다. 실행기가 돌아오면 확인한 뒤 뺍니다. 빼지 못하면 계획은 그대로 진행합니다. 멈추려면 정지를 쓰십시오."}
             raise HTTPException(status_code=409, detail="초안 또는 승인 대기 단계에서만 뺄 수 있습니다")
 
     return await _retry_stale(_do)
