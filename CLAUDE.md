@@ -90,7 +90,7 @@ grep -l "push:\|workflow_dispatch:" .github/workflows/*.yml  # 트리거 파악
 **본 프로젝트 자동 배포 실체** — `.github/workflows/deploy.yml`:
 - 트리거: `push: branches: [main]` (자동) + `workflow_dispatch` (수동)
 - 절차: validate (backend 문법·frontend json) → deploy (ssh git reset --hard + build + systemctl/pm2) → verify (health curl 3회 재시도)
-- 소요: 약 2m 20s
+- 소요: 약 5~7분 (2026-12-02~04 배포 6건 실측 5m~7m · 예전 2m 20s 에서 늘어남)
 - 검증: `gh run list --workflow=deploy.yml --limit 3` / `gh run watch`
 
 **배포 판단 흐름**:
