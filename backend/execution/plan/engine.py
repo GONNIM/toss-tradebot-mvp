@@ -968,6 +968,16 @@ class PlanEngine:
 
         if plan.state == state.APPROVED:
             if plan.source != "adopt":       # 인수 계획은 APPROVED → ADOPT_PENDING 으로 바로 간다 (매수 없음)
+                if out["buy_filled"] or await sizing.plan_qty(s, plan) > 0:
+                    # 1203-01 · 매수를 낸 뒤 ENTRY_ARMED 로 넘어가기 전에 실행기가 멈췄고 그 사이 체결됐다.
+                    # 새 매수를 내지 않고 보유로 넘겨 손절을 건다 (스위치 · Kill 과 상관없이 · _tick_entry 와 같은 원칙).
+                    # 보유 전환을 먼저 한다 · 취소가 토스 오류로 실패하면 걸음이 되돌려지므로 알림은 성공한 뒤 한 번만 낸다
+                    await self._on_buy_filled(s, plan)
+                    await self._once(s, plan, "approved_fill", "승인 상태에서 체결 발견 · 새 매수 없이 보유로 넘김")
+                    await self._alert_once(s, plan, "approved_fill", "warning", "승인 상태에서 체결 발견",
+                                           f"계획 번호 {plan.id}\n종목 {plan.symbol}\n새 매수 없이 보유로 넘기고 손절 다리를 겁니다.",
+                                           every_sec=86400)
+                    return
                 await self.start_entry(s, plan)
             return
         if plan.state in (state.ENTRY_ARMED, state.ENTRY_RETRY):
@@ -982,7 +992,9 @@ class PlanEngine:
             await self._on_tp1_filled(s, plan)
         pre_hold_halt = plan.state == state.HALTED and plan.prev_state in PRE_HOLD_STATES
         if pre_hold_halt:
-            if plan.prev_state in (state.ENTRY_ARMED, state.ENTRY_RETRY) and pq > 0:
+            entry_like = plan.prev_state in (state.ENTRY_ARMED, state.ENTRY_RETRY) \
+                or (plan.prev_state == state.APPROVED and plan.source != "adopt")     # 1203-01 · 승인 상태에서 정지했는데 체결이 있다
+            if entry_like and pq > 0:
                 await self._protect_partial_entry(s, plan)   # 정지 전에 일부 체결됐다 → 보유로 보고 손절 다리를 건다 (정지는 그대로)
             return                                  # 그 밖의 보유 전 정지는 닫지도 보호하지도 않는다 (재개하면 진입으로 돌아감)
         if pq <= 0 and not await self._active_reservations(s, plan):
