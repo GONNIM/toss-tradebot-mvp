@@ -413,7 +413,9 @@ export default function PlanDetailPage() {
   const missing = missingValues(p);
   const locked = p.state === "DRAFT" && missing.length > 0;
   const lad = ladderLine(p.params);
-  const liveOff = status.data?.switches.live === false;
+  // 조회가 실패했으면 옛 값이 남아 있어도 단정하지 않는다 (위쪽 띠 ModeBand 와 같은 기준)
+  const liveKnown = !!status.data && !status.error;
+  const liveOff = liveKnown && status.data?.switches.live === false;
   const approveReady =
     tickerIn.trim().toUpperCase() === p.symbol &&
     thesis.trim().length > 0 &&
@@ -421,7 +423,6 @@ export default function PlanDetailPage() {
 
   const challengeAction = isAdopt ? "adopt" : "approve";
   // 스위치 값은 위쪽 띠(ModeBand)와 같은 usePlanStatus 에서 읽는다. 읽지 못했으면(로딩·오류) 단정하지 않고 조건문으로만 안내한다.
-  const liveKnown = !!status.data;
   const showNoLiveWarn = liveOff || !liveKnown;
   const noLiveWarn = liveOff
     ? "실거래 꺼짐 · 주문 안 냄: 실거래 스위치가 꺼져 있어 승인은 저장되지만 주문은 나가지 않습니다 (관리자 설정에서 켭니다)."
