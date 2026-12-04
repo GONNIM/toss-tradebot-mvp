@@ -362,7 +362,10 @@ class PlanEngine:
     async def _window_end_buys_open(self, s, plan: Plan) -> bool:
         """진입 창 끝 · 끝내기 전에 걸린 매수를 확인한다. 끝내도 되면 False · 아직이면 True (이 걸음은 주문 없이 끝).
         살아 있는 매수 다리(WATCHING · TRIGGERED · UNCERTAIN) · 결과 모르는 줄이 있으면 취소만 하고 True.
-        토스 번호 있는 매수 다리는 토스에서 다시 읽어 닫힘(취소 · 만료 · 거절)이고 체결 0 일 때만 False. 체결이 있으면 1203-01 갈래가 보유로 넘긴다."""
+        토스 번호 있는 매수 다리는 토스에서 다시 읽어 닫힘(취소 · 만료 · 거절)이고 체결 0 일 때만 False.
+        1204-02 · 다시 읽은 결과가 열림이거나 체결이 있으면 장부 다리를 WATCHING 으로 되돌려(다음 걸음 sync_orders 가 체결을 장부에 적고
+        이 갈래가 다시 취소함) warning 알림을 하루 한 번 보내고 True. 장부에 체결이 적히면 다음 걸음 1203-01 갈래(승인됨) 또는
+        _tick_entry 맨 앞(진입 중)이 보유로 넘긴다."""
         live = list(await s.scalars(select(PlanLeg).where(
             PlanLeg.plan_id == plan.id, PlanLeg.role == "buy", PlanLeg.status.in_(("WATCHING", "TRIGGERED", "UNCERTAIN")))))
         if live or await ob.unresolved_lines(s, plan.id):
@@ -383,8 +386,17 @@ class PlanEngine:
                 g = await (self.gate.limit_get(s, leg.toss_id) if leg.kind == "limit" else self.gate.cond_get(s, leg.toss_id))
             except ExecutionError:
                 return True
-            if not g or str(g.get("status") or "").upper() not in ("CANCELED", "EXPIRED", "REJECTED") \
-                    or int(g.get("filled") or 0) > 0:
+            if not g:
+                return True                              # 빈 조회는 모름 · 끝내지 않음 (장부 대조가 판정)
+            st = str(g.get("status") or "").upper()
+            filled = int(g.get("filled") or 0)
+            if st not in ("CANCELED", "EXPIRED", "REJECTED") or filled > 0:
+                if leg.status not in ("WATCHING", "TRIGGERED", "UNCERTAIN"):
+                    leg.status = "WATCHING"              # 장부만 닫힘으로 적혀 있었다 · 다시 읽고 다시 취소하게 되돌림
+                what = f"체결 {filled}주가 있습니다" if filled > 0 else f"아직 닫히지 않았습니다 (토스 상태 {st or '모름'})"
+                await self._alert_once(s, plan, f"window_end_open:{leg.id}", "warning", "진입 창 끝 · 매수 주문 확인 필요",
+                                       f"취소한 매수 주문이 토스에서 {what}. 계획을 끝내지 않고 다시 확인합니다.",
+                                       every_sec=86400)
                 return True
         return False
 
@@ -1127,6 +1139,8 @@ class PlanEngine:
         if plan.state == state.ENTRY_RETRY:
             end = p.get("entry_window_end")
             if end and now >= parse_dt(end):
+                if await self._window_end_buys_open(s, plan):    # 1204-02 · 다시 낸 매수가 걸려 있으면 취소 · 닫힘 확인 뒤에만 끝냄
+                    return
                 await state.transition(s, plan, state.CANCELLED, reason="진입 창 끝")
                 return
             reg = self.regular_window(now)

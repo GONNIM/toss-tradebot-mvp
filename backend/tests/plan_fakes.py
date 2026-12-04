@@ -28,6 +28,10 @@ async def plan_db(monkeypatch, tmp_path):
     from backend.services.db import get_session, init_db
 
     monkeypatch.setenv("PLAN_SWITCH_PATH", str(tmp_path / "plan_switches.json"))
+    # 1204-03 · 시험 DB(sqlite 메모리)는 연결이 하나라 실행기 걸음이 떼어 보내는 「회사명 미리 읽기」 세션이 걸음 세션과 섞여
+    # 가끔 StaleDataError(계획 행 0줄 갱신)가 났다 (20번 중 0 실패로 확인). 계획 시험에서는 떼어 보내지 않는다. 운영 DB 는 파일이라 연결이 따로다.
+    import backend.services.stock_names as _sn
+    monkeypatch.setattr(_sn, "warm_names_bg", lambda codes: None)
     await init_db()
     async with get_session() as s:
         for m in PLAN_TABLES:
