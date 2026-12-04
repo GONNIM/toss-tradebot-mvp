@@ -332,6 +332,16 @@ class PlanEngine:
         """APPROVED → ENTRY_ARMED (실거래 스위치가 켜져 있고 Kill Switch 가 새 진입을 막지 않을 때만)."""
         if plan.state != state.APPROVED:
             return False
+        p = params_of(plan)
+        now = self.clock()
+        end = p.get("entry_window_end")
+        if end and now >= parse_dt(end):
+            # 1204-01 · 진입 창이 끝난 승인 계획에는 매수를 내지 않고 끝낸다 (스위치 · Kill 보다 먼저 · 열린 계획으로 남아 새 계획을 막지 않게).
+            # 걸린 매수가 남아 있으면 먼저 취소하고, 다음 걸음에 토스에서 닫힘 · 체결 0 을 다시 읽은 뒤에만 끝낸다 (주문이 남은 채 계획만 사라지는 길을 막음).
+            if await self._window_end_buys_open(s, plan):
+                return False
+            await state.transition(s, plan, state.CANCELLED, reason="진입 창 끝")
+            return False
         if not self._live_on(plan):
             await self._once(s, plan, "switch_off_wait", "실거래 꺼짐 · 새 주문 안 냄" if plan.mode != "paper"
                              else "모의 꺼짐 · 새 주문 안 냄")
@@ -339,9 +349,44 @@ class PlanEngine:
         if self.kill_state()[0]:
             await self._once(s, plan, "kill_wait", "Kill Switch 로 새 진입 멈춤")
             return False
+        close_at = p.get("entry_close_at")
+        if close_at and now >= parse_dt(close_at):
+            # 1204-01 · 오늘 마감은 지났고 창 끝은 남았다 · 매수 없이 진입 대기로만 넘긴다 (다음 걸음 마감 처리 → ENTRY_RETRY → 다음 정규장에 다시 냄)
+            await self._event(s, plan, "entry_after_close", "오늘 진입 마감이 지나 매수를 내지 않고 다음 정규장을 기다립니다")
+            await state.transition(s, plan, state.ENTRY_ARMED)
+            return True
         await self._place_buy(s, plan)
         await state.transition(s, plan, state.ENTRY_ARMED)
         return True
+
+    async def _window_end_buys_open(self, s, plan: Plan) -> bool:
+        """진입 창 끝 · 끝내기 전에 걸린 매수를 확인한다. 끝내도 되면 False · 아직이면 True (이 걸음은 주문 없이 끝).
+        살아 있는 매수 다리(WATCHING · TRIGGERED · UNCERTAIN) · 결과 모르는 줄이 있으면 취소만 하고 True.
+        토스 번호 있는 매수 다리는 토스에서 다시 읽어 닫힘(취소 · 만료 · 거절)이고 체결 0 일 때만 False. 체결이 있으면 1203-01 갈래가 보유로 넘긴다."""
+        live = list(await s.scalars(select(PlanLeg).where(
+            PlanLeg.plan_id == plan.id, PlanLeg.role == "buy", PlanLeg.status.in_(("WATCHING", "TRIGGERED", "UNCERTAIN")))))
+        if live or await ob.unresolved_lines(s, plan.id):
+            await self._once(s, plan, "window_end_cancel", "진입 창 끝 · 걸린 매수를 취소하고 닫힘을 확인한 뒤 끝냅니다")
+            for leg in live:
+                try:
+                    await self._cancel_leg_keep_unknown(s, plan, leg)
+                except ExecutionError:
+                    pass                                 # 다음 걸음에 다시 취소한다 · 끝내지 않음
+            await s.flush()
+            return True
+        if await sizing.plan_qty(s, plan) > 0:
+            return True
+        legs = await s.scalars(select(PlanLeg).where(
+            PlanLeg.plan_id == plan.id, PlanLeg.role == "buy", PlanLeg.toss_id.is_not(None)))
+        for leg in list(legs):
+            try:
+                g = await (self.gate.limit_get(s, leg.toss_id) if leg.kind == "limit" else self.gate.cond_get(s, leg.toss_id))
+            except ExecutionError:
+                return True
+            if not g or str(g.get("status") or "").upper() not in ("CANCELED", "EXPIRED", "REJECTED") \
+                    or int(g.get("filled") or 0) > 0:
+                return True
+        return False
 
     async def _once(self, s, plan: Plan, kind: str, detail: str) -> None:
         last = await s.scalar(select(state.PlanEvent.id).where(
@@ -975,7 +1020,7 @@ class PlanEngine:
                     await self._on_buy_filled(s, plan)
                     await self._once(s, plan, "approved_fill", "승인 상태에서 체결 발견 · 새 매수 없이 보유로 넘김")
                     await self._alert_once(s, plan, "approved_fill", "warning", "승인 상태에서 체결 발견",
-                                           f"계획 번호 {plan.id}\n종목 {plan.symbol}\n새 매수 없이 보유로 넘기고 손절 다리를 겁니다.",
+                                           "새 매수 없이 보유로 넘기고 손절 다리를 겁니다.",
                                            every_sec=86400)
                     return
                 await self.start_entry(s, plan)
@@ -1527,6 +1572,12 @@ class PlanEngine:
             r.active = False                            # 주문 번호 없이 남은 예약은 정리한다 (영구히 보호 수량을 가리지 않게)
         if plan.prev_state in (state.ENTRY_ARMED, state.ENTRY_RETRY):
             set_runtime(plan, rearm_buy=True)
+        if plan.state == state.HALTED and plan.prev_state == state.APPROVED and plan.source == "adopt":
+            # 1204-01 · 인수 시작 전에 정지된 인수 계획 · 남길 주문 · 체결이 없다 · 승인됨으로 돌리면 아무것도 하지 않고 남으므로 끝낸다
+            reason = "인수 시작 전에 정지된 인수 계획이라 끝냈습니다 · 다시 인수 승인이 필요합니다"
+            plan.halted_reason = None
+            await state.transition(s, plan, state.CANCELLED, reason=reason)
+            return f"{state.CANCELLED} · {reason}"
         if plan.state == state.HALTED and plan.prev_state in PRE_HOLD_STATES:
             return await state.resume(s, plan)              # 보유 전 정지는 불변식 대상이 아니다 (진입으로 돌아감)
         await self.ensure_ladder(s, plan)

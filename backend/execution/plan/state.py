@@ -5,6 +5,7 @@ DRAFT → (대표 승인 · 쿠키 + 확인 코드 · 모의는 쿠키만) APPRO
 ENTRY_ARMED → (마감 처리) ENTRY_RETRY → HOLDING / CANCELLED
 ADOPT_PENDING → HOLDING / TRAILING
 어느 상태든(끝난 계획 제외) → HALTED (재개 = 쿠키 + 확인 코드(모의는 쿠키만) · 다시 맞추기 뒤 불변식 통과)
+HALTED → 정지 직전 상태 (승인됨 포함 · 1204-01 · 직전 상태가 없거나 허용되지 않으면 HOLDING)
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ _ALLOWED: dict[str, set[str]] = {
     TP1_WAIT: {TRAILING, CLOSED, HALTED},
     TRAILING: {CLOSED, HALTED},
     ADOPT_PENDING: {HOLDING, TRAILING, CANCELLED, HALTED},
-    HALTED: {HOLDING, TP1_WAIT, TRAILING, ENTRY_ARMED, ENTRY_RETRY, ADOPT_PENDING, CLOSED, CANCELLED},
+    HALTED: {APPROVED, HOLDING, TP1_WAIT, TRAILING, ENTRY_ARMED, ENTRY_RETRY, ADOPT_PENDING, CLOSED, CANCELLED},   # 1204-01 · 승인됨에서 정지했으면 승인됨으로 재개
     CLOSED: set(),
     CANCELLED: set(),
 }
