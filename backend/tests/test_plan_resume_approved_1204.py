@@ -208,4 +208,67 @@ async def test_adopt_plan_halted_in_approved_resume_cancels_with_reason(plan_db)
     assert s_ == state.CANCELLED
     assert "다시 인수 승인" in res
     assert any("다시 인수 승인" in d for _, d in ev)
-    assert raw.calls == [] or not [c for c in raw.calls if c[0] in ("cond_create", "limit_create")]
+    assert not [c for c in raw.calls if c[0] in ("cond_create", "limit_create")]
+
+
+# ── 창 끝 · 걸린 매수 다리 (Fable PR #270 막음 1) ──
+
+async def test_w5_window_end_with_live_buy_cancels_then_closes(plan_db):
+    raw = FakeRaw()
+    eng = make_engine(raw)
+    pid = await mk(eng, extra={"entry_window_end": PAST}, with_leg=True, raw=raw)
+    await tick(eng, pid)
+    assert (await st(pid))[0] == state.APPROVED            # 취소만 하고 이 걸음은 끝내지 않음
+    assert any(c[0] == "cond_cancel" and c[1] == "B1" for c in raw.calls)
+    assert raw.conds["B1"]["status"] == "CANCELED"
+    await tick(eng, pid)
+    assert (await st(pid))[0] == state.CANCELLED           # 토스에서 닫힘 · 체결 0 을 다시 읽은 뒤 끝냄
+    assert buys(raw) == []
+
+
+async def test_w5b_window_end_with_live_buy_switch_off(plan_db):
+    raw = FakeRaw()
+    eng = make_engine(raw, switches=lambda: {"live": False, "paper": False})
+    pid = await mk(eng, extra={"entry_window_end": PAST}, with_leg=True, raw=raw)
+    await tick(eng, pid, 2)
+    assert any(c[0] == "cond_cancel" and c[1] == "B1" for c in raw.calls)
+    assert raw.conds["B1"]["status"] == "CANCELED"
+    assert (await st(pid))[0] == state.CANCELLED
+    assert buys(raw) == []
+
+
+async def test_w6_window_end_cancel_error_does_not_close(plan_db):
+    from backend.execution.exceptions import ExecutionError
+
+    raw = FakeRaw()
+    eng = make_engine(raw)
+    pid = await mk(eng, extra={"entry_window_end": PAST}, with_leg=True, raw=raw)
+
+    async def boom(s, cid):
+        raw.calls.append(("cond_cancel", cid))
+        raise ExecutionError("토스 오류 (지어낸 시험)")
+    raw.cond_cancel = boom
+    await tick(eng, pid, 3)
+    assert (await st(pid))[0] == state.APPROVED            # 주문이 남았으므로 끝내지 않음
+    assert raw.conds["B1"]["status"] == "WATCHING"
+    assert buys(raw) == []
+
+
+async def test_w7_window_end_partial_fill_during_cancel_goes_holding(plan_db):
+    raw = FakeRaw()
+    eng = make_engine(raw)
+    pid = await mk(eng, extra={"entry_window_end": PAST}, with_leg=True, raw=raw)
+    orig = raw.cond_cancel
+
+    async def fill_then_cancel(s, cid):
+        raw.conds[cid].update(filled=5, avg=D("9.5"), remaining=55)
+        raw.acct = 5
+        await orig(s, cid)
+    raw.cond_cancel = fill_then_cancel
+    await tick(eng, pid, 3)
+    async with get_session() as s:
+        legs = list(await s.scalars(select(PlanLeg).where(PlanLeg.plan_id == pid, PlanLeg.role == "sl",
+                                                          PlanLeg.status == "WATCHING")))
+    assert (await st(pid))[0] == state.HOLDING
+    assert sum(l.qty for l in legs) == 5
+    assert buys(raw) == []

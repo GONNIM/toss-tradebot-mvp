@@ -336,7 +336,10 @@ class PlanEngine:
         now = self.clock()
         end = p.get("entry_window_end")
         if end and now >= parse_dt(end):
-            # 1204-01 · 진입 창이 끝난 승인 계획에는 매수를 내지 않고 끝낸다 (스위치 · Kill 보다 먼저 · 열린 계획으로 남아 새 계획을 막지 않게)
+            # 1204-01 · 진입 창이 끝난 승인 계획에는 매수를 내지 않고 끝낸다 (스위치 · Kill 보다 먼저 · 열린 계획으로 남아 새 계획을 막지 않게).
+            # 걸린 매수가 남아 있으면 먼저 취소하고, 다음 걸음에 토스에서 닫힘 · 체결 0 을 다시 읽은 뒤에만 끝낸다 (주문이 남은 채 계획만 사라지는 길을 막음).
+            if await self._window_end_buys_open(s, plan):
+                return False
             await state.transition(s, plan, state.CANCELLED, reason="진입 창 끝")
             return False
         if not self._live_on(plan):
@@ -355,6 +358,35 @@ class PlanEngine:
         await self._place_buy(s, plan)
         await state.transition(s, plan, state.ENTRY_ARMED)
         return True
+
+    async def _window_end_buys_open(self, s, plan: Plan) -> bool:
+        """진입 창 끝 · 끝내기 전에 걸린 매수를 확인한다. 끝내도 되면 False · 아직이면 True (이 걸음은 주문 없이 끝).
+        살아 있는 매수 다리(WATCHING · TRIGGERED · UNCERTAIN) · 결과 모르는 줄이 있으면 취소만 하고 True.
+        토스 번호 있는 매수 다리는 토스에서 다시 읽어 닫힘(취소 · 만료 · 거절)이고 체결 0 일 때만 False. 체결이 있으면 1203-01 갈래가 보유로 넘긴다."""
+        live = list(await s.scalars(select(PlanLeg).where(
+            PlanLeg.plan_id == plan.id, PlanLeg.role == "buy", PlanLeg.status.in_(("WATCHING", "TRIGGERED", "UNCERTAIN")))))
+        if live or await ob.unresolved_lines(s, plan.id):
+            await self._once(s, plan, "window_end_cancel", "진입 창 끝 · 걸린 매수를 취소하고 닫힘을 확인한 뒤 끝냅니다")
+            for leg in live:
+                try:
+                    await self._cancel_leg_keep_unknown(s, plan, leg)
+                except ExecutionError:
+                    pass                                 # 다음 걸음에 다시 취소한다 · 끝내지 않음
+            await s.flush()
+            return True
+        if await sizing.plan_qty(s, plan) > 0:
+            return True
+        legs = await s.scalars(select(PlanLeg).where(
+            PlanLeg.plan_id == plan.id, PlanLeg.role == "buy", PlanLeg.toss_id.is_not(None)))
+        for leg in list(legs):
+            try:
+                g = await (self.gate.limit_get(s, leg.toss_id) if leg.kind == "limit" else self.gate.cond_get(s, leg.toss_id))
+            except ExecutionError:
+                return True
+            if not g or str(g.get("status") or "").upper() not in ("CANCELED", "EXPIRED", "REJECTED") \
+                    or int(g.get("filled") or 0) > 0:
+                return True
+        return False
 
     async def _once(self, s, plan: Plan, kind: str, detail: str) -> None:
         last = await s.scalar(select(state.PlanEvent.id).where(
