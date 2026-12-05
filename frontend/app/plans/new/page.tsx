@@ -118,7 +118,7 @@ function NewPlanForm() {
         o !== null && o > 0 ? `매수 주문가 ${usd(o, 4)}` : "매수 주문가 넣기 전",
         b !== null && b > 0 ? `예산 ${usd(b)}` : "예산 넣기 전",
         qty !== null && qty > 0 ? shares(qty) : "수량은 저장할 때 서버가 정함",
-        windowText ? `진입 창 끝 ${windowText}까지` : "진입 창 끝 넣기 전",
+        windowText ? `진입 창 끝 ${windowText}까지 (${close ? `매수 마감 ${md(close.slice(0, 10))} ${close.slice(11, 16)}` : "매수 마감 = 진입 창 끝"})` : "진입 창 끝 넣기 전",
         ladderLine(undefined).text.replace("손절: ", "손절은 "),
         "승인 전에는 주문 없음",
       ].join(" · ");
@@ -131,7 +131,8 @@ function NewPlanForm() {
       ...(note.trim() ? { note: note.trim() } : {}),
       budget_usd: b, buy_watch: w, buy_order: o, qty: q,
       tp1_watch: t1w, tp1_order: t1o,
-      announce_at: toKst(announce), entry_close_at: toKst(close), entry_window_end: toKst(windowEnd),
+      // 실행기는 「매수 대기」에서 매수 마감 시각만 보고 매수를 취소한다 · 매수 마감이 비어 있으면 진입 창 끝과 같은 시각을 함께 보낸다
+      announce_at: toKst(announce), entry_close_at: toKst(close) ?? toKst(windowEnd), entry_window_end: toKst(windowEnd),
     };
   }
 
@@ -220,7 +221,7 @@ function NewPlanForm() {
             </Field>
           </div>
           <section aria-label="진입 창 끝" data-testid="new-window-end" className="space-y-2 rounded-lg border border-border bg-card px-3 py-2">
-            <Field label="진입 창 끝 (한국 시각 · 꼭 넣어 주십시오)" hint="이 시각이 지나면 실행기가 아직 안 산 매수 주문을 취소합니다. 비워 두면 매수 주문이 7일 뒤 만료되고 계획이 매수 대기로 남습니다.">
+            <Field label="진입 창 끝 (한국 시각 · 꼭 넣어 주십시오)" hint="아래 매수 마감을 따로 넣지 않으면 매수 마감도 이 시각으로 함께 저장됩니다. 그 시각이 지나면 실행기가 아직 안 산 매수 주문을 취소합니다. 비워 두면 매수 주문이 7일 뒤 만료되고 계획이 매수 대기로 남습니다.">
               <input type="datetime-local" value={windowEnd} onChange={(e) => setWindowEnd(e.target.value)} aria-label="진입 창 끝" data-testid="in-window-end" className={INPUT} />
             </Field>
             <button type="button" onClick={() => setWindowEnd(sevenDaysLaterKst())} aria-label="진입 창 끝을 7일 뒤로 넣기" data-testid="btn-window-7d" className={BTN_LINE}>
@@ -260,7 +261,7 @@ function NewPlanForm() {
               <Field label="결과 발표 시각 (실적 · 임상 등 · 선택 · 한국 시각)" hint="비워도 됩니다. 넣으면 발표 뒤 시간 손절 시작일을 계산합니다.">
                 <input type="datetime-local" value={announce} onChange={(e) => setAnnounce(e.target.value)} aria-label="결과 발표 시각" data-testid="in-announce" className={INPUT} />
               </Field>
-              <Field label="매수 마감 시각 (한국 시각 · 비워도 됨)">
+              <Field label="매수 마감 시각 (한국 시각 · 비우면 진입 창 끝과 같은 시각)" hint="이 시각이 지나면 매수 대기 중인 주문을 실행기가 취소합니다.">
                 <input type="datetime-local" value={close} onChange={(e) => setClose(e.target.value)} aria-label="매수 마감 시각" data-testid="in-close" className={INPUT} />
               </Field>
             </div>

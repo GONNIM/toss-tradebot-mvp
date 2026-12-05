@@ -49,6 +49,11 @@ def test_s3_new_page_window_end_required_note_summary_kr():
     assert 'data-testid="new-summary"' in n and "승인 전에는 주문 없음" in n
     assert "보관 초안" in n and "isKrSymbol(sym)" in n and "if (kr) return p" in n    # 국내는 가격 칸 없이 메모만
     assert "rationale" not in n
+    # 참고 종가는 점검 목록 · 저장 전 요약에도 안 들어간다
+    assert "refPx" not in n[n.index("const problems"):n.index("function buildParams")]
+    assert "refPx" not in n[n.index("const summary"):n.index("const soft")]
+    # 진입 창 끝만 넣어도 매수 마감이 같은 시각으로 함께 간다 (실행기는 매수 대기에서 매수 마감만 본다)
+    assert "toKst(close) ?? toKst(windowEnd)" in n and "매수 마감 = 진입 창 끝" in n
 
 
 def test_s4_detail_general_plan_cards_and_no_window_warning():
@@ -134,3 +139,13 @@ def test_s10_no_signal_words_or_commands_in_new_text():
 def test_s11_versions():
     assert 'version="0.3.98"' in (ROOT / "backend/api/main.py").read_text(encoding="utf-8")
     assert '"version": "0.3.84"' in _src("package.json")
+
+
+def test_s12_window_close_warning_only_before_buy_and_fix_sends_close():
+    v = _src("components/plans/planView.ts")
+    assert 'PRE_BUY_STATES = ["DRAFT", "APPROVED", "ENTRY_ARMED", "ENTRY_RETRY"]' in v
+    assert "noEntryClose" in v and "NO_CLOSE_WARN" in v and "이 계획 정지" in v and "목록에서 빼기" in v
+    d = _src("app/plans/[id]/page.tsx")
+    assert "(noWindow || noClose)" in d and "windowWarnAction(p.state)" in d
+    assert "values.entry_close_at" in d and "!p.params.entry_close_at" in d
+    assert "공매도 · 소셜 언급 · 거래량" in _src("lib/candidate-labels.ts") and "온라인 언급 열기" not in _src("lib/candidate-labels.ts")

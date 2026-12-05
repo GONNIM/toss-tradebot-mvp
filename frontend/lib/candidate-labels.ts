@@ -3,7 +3,7 @@
 //   crazy    · frontend/app/lab/page.tsx 「US 시총 ≥ $1B universe · 5인자 가중」 · 「06:30 알림」 · backend/api/routes/stock.py _EXPLAIN_RANK 「점수는 0~100 종합 점수」
 //   moonshot · frontend/app/lab/page.tsx 「16:50 KST US 장 · Top 3 · 100만원 고위험 시드」 · frontend/app/lab/moonshot/page.tsx 「총점 N/100」
 //   serenity · docs/plans/serenity-integration/README.md (분석가의 15원칙 · 종목별 논지 · 날짜 있는 의견) · stock.py _serenity 「15원칙 점수 · 최근 언급 · 신뢰도」
-//   meme     · docs/plans/meme-stock-discovery/README.md · 02-confluence-design.md (5요소 합친 밈 점수) · stock.py _MEME_STAGES (단계 구간표)
+//   meme     · docs/plans/meme-stock-discovery/02-confluence-design.md:26-33 (공매도 0.30 · 소셜 0.30 · 거래량 0.25 · 기술 0.15) · stock.py _MEME_STAGES (단계 구간표)
 // 매수 권유 · 명령문 · 11/10 금지 신호 낱말은 쓰지 않는다. 표시만 한다 · 추정 · 보장 아님.
 
 export interface CandidateInfo {
@@ -34,13 +34,13 @@ export const CANDIDATE_INFO: Record<string, CandidateInfo> = {
     name: "분석가 Serenity 의견",
     origin: "Serenity",
     meaning: "인공지능 · 반도체 공급망을 다루는 분석가 Serenity 의 글에서 이 사이트가 뽑은 종목 의견입니다.",
-    scoreMeaning: "15원칙 점수는 그 분석가의 15가지 원칙에 이 종목이 얼마나 맞는지 센 값입니다. 신뢰도는 글에서 뽑은 의견이 얼마나 분명한지를 0~1로 나타낸 값입니다.",
+    scoreMeaning: "15원칙 점수는 그 분석가의 15가지 원칙에 이 종목이 얼마나 맞는지 센 값입니다. 신뢰도는 0~1 값입니다.",
   },
   meme: {
-    name: "온라인 언급 열기",
+    name: "밈 점수 단계",
     origin: "밈 워치",
-    meaning: "소셜 언급 · 거래량 · 공매도 등 5가지 요소를 합친 밈 점수로, 이 종목의 온라인 언급이 얼마나 많은지 보여 줍니다.",
-    scoreMeaning: "밈 점수는 0 이상의 값이고 1.00 이상이면 가장 높은 단계입니다. 단계는 점수 구간으로 나눕니다.",
+    meaning: "공매도 · 소셜 언급 · 거래량 등을 합친 밈 점수입니다. 언급이 적어도 공매도와 거래량만으로 높게 나올 수 있습니다.",
+    scoreMeaning: "밈 점수는 공매도 0.30 · 소셜 0.30 · 거래량 0.25 · 기술 지표 0.15 비중으로 합친 값이고 1.00 이상이면 가장 높은 단계입니다. 단계는 점수 구간으로 나눕니다.",
   },
 };
 

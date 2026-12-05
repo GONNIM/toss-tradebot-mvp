@@ -21,7 +21,7 @@ import { CodeDialog } from "@/components/plans/CodeDialog";
 import { UnknownOrdersPanel } from "@/components/plans/UnknownOrders";
 import { usePlanStatus } from "@/components/plans/ModeBand";
 import {
-  ADOPT_NAME, KILL_NAME, NO_WINDOW_WARN, PRICE_NOTE, TAG_NAME, hasBioData, ladderLine, missingValues, noEntryWindow, planSummary,
+  ADOPT_NAME, KILL_NAME, NO_CLOSE_WARN, NO_WINDOW_WARN, PRICE_NOTE, TAG_NAME, hasBioData, ladderLine, missingValues, noEntryClose, noEntryWindow, planSummary, windowWarnAction,
   sevenDaysLaterKst, toKstInput,
 } from "@/components/plans/planView";
 import { StockLabel } from "@/components/stock/StockLabel";
@@ -385,7 +385,11 @@ export default function PlanDetailPage() {
       put("buy_watch", fx.watch, "매수 감시가");
       put("buy_order", fx.order, "매수 주문가");
       put("qty", fx.qty, "수량", true);
-      if (fx.win && !isKrSymbol(p.symbol)) values.entry_window_end = `${fx.win}:00+09:00`;
+      if (fx.win && !isKrSymbol(p.symbol)) {
+        values.entry_window_end = `${fx.win}:00+09:00`;
+        // 실행기는 「매수 대기」에서 매수 마감 시각만 보고 매수를 취소한다 · 비어 있으면 같은 시각을 함께 보낸다
+        if (!p.params.entry_close_at) values.entry_close_at = `${fx.win}:00+09:00`;
+      }
     }
     if (bad.length > 0) { setEditErr(bad.join(" ")); return; }
     if (Object.keys(values).length === 0) { setEditErr("고칠 값을 한 칸 이상 넣어 주십시오."); return; }
@@ -417,6 +421,7 @@ export default function PlanDetailPage() {
   const missing = missingValues(p);
   const bio = hasBioData(p, d.why);
   const noWindow = noEntryWindow(p);
+  const noClose = noEntryClose(p);
   const kr = isKrSymbol(p.symbol);
   const noAnnounce = !p.params.announce_at;
   const locked = p.state === "DRAFT" && missing.length > 0;
@@ -476,10 +481,10 @@ export default function PlanDetailPage() {
         </>
       )}
 
-      {noWindow && (
+      {(noWindow || noClose) && (
         <Notice tone="warn" testid="no-entry-window">
-          {NO_WINDOW_WARN}
-          {p.state === "DRAFT" ? " 아래 「고치기」에서 진입 창 끝을 넣어 주십시오." : " 승인 뒤에는 값을 고칠 수 없으니, 계획을 정지하거나 목록에서 빼는 방법을 쓰십시오."}
+          {noWindow ? NO_WINDOW_WARN : NO_CLOSE_WARN}
+          {windowWarnAction(p.state)}
         </Notice>
       )}
 
@@ -535,7 +540,7 @@ export default function PlanDetailPage() {
             </Field>
             {!isAdopt && !kr && (
               <div className="space-y-2 sm:col-span-2" data-testid="fx-window">
-                <Field label="진입 창 끝 (한국 시각 · 꼭 넣어 주십시오)" hint="이 시각이 지나면 실행기가 아직 안 산 매수 주문을 취소합니다. 비워 두면 매수 주문이 7일 뒤 만료됩니다.">
+                <Field label="진입 창 끝 (한국 시각 · 꼭 넣어 주십시오)" hint="저장하면 매수 마감도 같은 시각으로 함께 저장됩니다(이미 매수 마감이 있으면 그대로). 이 시각이 지나면 실행기가 아직 안 산 매수 주문을 취소합니다. 비워 두면 7일 뒤 만료됩니다.">
                   <input type="datetime-local" value={fx.win} onChange={(e) => setFx({ ...fx, win: e.target.value })} aria-label="고칠 진입 창 끝" data-testid="fx-window-end" className={INPUT} />
                 </Field>
                 <button type="button" onClick={() => setFx({ ...fx, win: sevenDaysLaterKst() })} aria-label="진입 창 끝을 7일 뒤로 넣기" data-testid="fx-window-7d" className={BTN_LINE}>7일 뒤로 넣기</button>

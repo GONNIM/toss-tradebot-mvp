@@ -85,13 +85,33 @@ export function hasBioData(plan: Plan, why: { radar?: unknown; eight_k?: unknown
 
 export const SOURCE_CHIP: Record<string, string> = { manual: "직접 만듦", draft: "자동(바이오)", adopt: "이미 산 종목 맡기기" };
 
-/** 진입 창 끝이 없는 끝나지 않은 일반 계획 (국내 보관 초안 · 맡기기 계획은 해당 없음) */
-export function noEntryWindow(p: Plan): boolean {
-  if (p.source === "adopt" || isKrSymbol(p.symbol) || TERMINAL.includes(p.state)) return false;
-  const v = p.params.entry_window_end;
+/** 매수 전 단계 (초안 · 승인됨 · 매수 대기 · 매수 다시 대기) · 이 단계에서만 진입 창 · 매수 마감 경고를 보인다 */
+export const PRE_BUY_STATES = ["DRAFT", "APPROVED", "ENTRY_ARMED", "ENTRY_RETRY"];
+
+function emptyVal(v: unknown): boolean {
   return v === null || v === undefined || v === "";
 }
-const TERMINAL = ["CLOSED", "CANCELLED"];
+
+/** 진입 창 끝이 없는 매수 전 일반 계획 (국내 보관 초안 · 맡기기 계획은 해당 없음) */
+export function noEntryWindow(p: Plan): boolean {
+  if (p.source === "adopt" || isKrSymbol(p.symbol) || !PRE_BUY_STATES.includes(p.state)) return false;
+  return emptyVal(p.params.entry_window_end);
+}
+
+/** 진입 창 끝은 있는데 매수 마감이 없는 매수 전 계획 · 실행기는 「매수 대기」에서 매수 마감 시각만 보고 매수를 취소한다 */
+export function noEntryClose(p: Plan): boolean {
+  if (p.source === "adopt" || isKrSymbol(p.symbol) || !PRE_BUY_STATES.includes(p.state)) return false;
+  return !emptyVal(p.params.entry_window_end) && emptyVal(p.params.entry_close_at);
+}
+
+export const NO_CLOSE_WARN = "매수 마감 없음 · 진입 창 끝이 지나도 매수 대기 주문이 취소되지 않고, 7일 뒤에야 만료됩니다.";
+
+/** 단계에 맞는 안내 (초안 · 승인됨은 고치기 · 목록에서 빼기 / 매수 대기는 이 계획 정지) */
+export function windowWarnAction(state: string): string {
+  if (state === "DRAFT") return " 아래 「고치기」에서 진입 창 끝을 넣어 주십시오(매수 마감은 같은 시각으로 함께 저장됩니다).";
+  if (state === "APPROVED") return " 승인 뒤에는 값을 고칠 수 없습니다. 「목록에서 빼기」 또는 「이 계획 정지」로 끝낼 수 있습니다.";
+  return " 값을 고칠 수 없습니다. 「이 계획 정지」로 멈출 수 있습니다.";
+}
 export const NO_WINDOW_WARN = "진입 창 없음 · 매수 주문은 7일 뒤 만료되고, 계획은 매수 대기로 남습니다.";
 
 /** 승인 전 한 줄 요약 · 값이 비면 채워야 한다는 말 */
