@@ -95,8 +95,9 @@ export function HeaderSession() {
       >
         <span className="hidden md:inline">관리자 </span>로그인
       </button>
+      {/* 1201-01 · 12/05 375px 확인: 바탕 없이 아래 메뉴 줄과 글자가 겹쳤다 → 카드 바탕 · 테두리 · 맨 위 */}
       {session?.role === "unknown" && !open && (
-        <p role="status" className="absolute right-0 top-full mt-1 w-56 text-xs text-warn">
+        <p role="status" className="absolute right-0 top-full z-50 mt-1 w-56 rounded-lg border border-border bg-card px-2 py-1.5 text-xs text-warn">
           {SESSION_SLOW_MESSAGE}
         </p>
       )}
