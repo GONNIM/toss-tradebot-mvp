@@ -147,7 +147,7 @@ jobs:
           echo "::add-mask::$TG_TOKEN"
           echo "::add-mask::$TG_CHAT"
           rm -f ~/.config/sops/age/keys.txt
-          text="⚠️ 배포 보류 · 커밋 ${GITHUB_SHA:0:7} · 서버는 바꾸지 않음 · 주문 대기 또는 정해진 작업 실행 중 · 끝난 뒤 deploy.yml 수동 실행 (급하면 force=true)"
+          text="⚠️ 배포 보류 · 커밋 ${GITHUB_SHA:0:7} · 서버는 바꾸지 않음 · 주문 대기 · 정해진 작업 실행 중 · 읽기 실패 가운데 하나 (까닭은 실행 로그) · 끝난 뒤 deploy.yml 수동 실행 (급하면 force=true)"
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TG_CHAT}" --data-urlencode "text=${text}")
           echo "텔레그램 응답 HTTP $code"

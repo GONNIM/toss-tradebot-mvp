@@ -1121,14 +1121,16 @@ class RunningJobs:
     """APScheduler 이벤트로 지금 돌고 있는 잡 수를 센다 (executor 내부 집합을 건드리지 않음)."""
 
     def __init__(self, scheduler):
-        from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_EXECUTED, EVENT_JOB_SUBMITTED
+        from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_EXECUTED, EVENT_JOB_MISSED, EVENT_JOB_SUBMITTED
 
         self.count = 0
         scheduler.add_listener(self._on_submit, EVENT_JOB_SUBMITTED)
-        scheduler.add_listener(self._on_done, EVENT_JOB_EXECUTED | EVENT_JOB_ERROR)
+        # Fable 2차 막음 A · 늦어서 놓친 실행 시각은 실행기 안에서 MISSED 만 낸다 → 그때도 줄인다
+        scheduler.add_listener(self._on_done, EVENT_JOB_EXECUTED | EVENT_JOB_ERROR | EVENT_JOB_MISSED)
 
-    def _on_submit(self, _event):
-        self.count += 1
+    def _on_submit(self, event):
+        # 한 번 넘길 때 실행 시각이 여럿이면 끝 · 오류 · 놓침 이벤트가 시각마다 하나씩 나온다
+        self.count += max(1, len(getattr(event, "scheduled_run_times", None) or ()))
 
     def _on_done(self, _event):
         self.count = max(0, self.count - 1)

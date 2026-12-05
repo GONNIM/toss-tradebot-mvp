@@ -126,3 +126,23 @@ async def test_new_jobs_do_not_start_after_pause():
     await asyncio.sleep(0.3)
     assert ran == []
     sched.shutdown(wait=False)
+
+
+async def test_missed_job_does_not_leave_count_stuck():
+    """Fable 2차 막음 A · 늦어서 놓친 잡은 SUBMITTED 뒤 MISSED 만 나온다 → 개수가 0 으로 돌아와야 한다."""
+    from datetime import datetime, timedelta
+
+    sched = AsyncIOScheduler()
+    running = RunningJobs(sched)
+    ran = []
+
+    async def job():
+        ran.append(1)
+
+    sched.start()
+    sched.add_job(job, "date", run_date=datetime.now() - timedelta(seconds=10), misfire_grace_time=1, id="late")
+    await asyncio.sleep(0.5)
+    assert ran == []
+    assert running.count == 0
+    assert await running.wait_idle(0.2, poll=0.01) is True
+    sched.shutdown(wait=False)
