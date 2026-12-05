@@ -292,7 +292,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Toss Tradebot MVP API",
-    version="0.3.96",
+    version="0.3.97",
     description="자동매매 + Crazy + Moonshot Discovery API",
     lifespan=lifespan,
 )
@@ -389,6 +389,11 @@ else:
 @app.get("/health")
 async def health():
     out = {"status": "ok", "service": "toss-tradebot-mvp"}
+    # 1205-01 · 배포 확인용 판 번호 · 공개 저장소 커밋 번호와 버전이라 비밀 아님 (GIT_SHA 는 배포가 .env 에 넣음 · 없으면 null)
+    from backend.services import config as _cfg
+
+    out["git_sha"] = _cfg.get("GIT_SHA") or None
+    out["version"] = app.version
     # 1116-01 9-2 · 실행기 하트비트 나이(초) 숫자 하나만 · 계획 · 종목 · 계좌 정보 없음 · 읽기 실패면 null
     try:
         from backend.execution.plan import heartbeat as _plan_hb

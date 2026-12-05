@@ -13,9 +13,16 @@ function readBuildSha() {
 const BUILD_SHA = readBuildSha();
 const BUILD_TIME = new Date().toISOString();
 
+// 1205-01 · 운영 서버 빌드에서만 형식 검사(tsc · eslint)를 건너뛴다. 배포 스크립트만 SKIP_BUILD_CHECKS=1 을 준다.
+// 형식 검사는 커밋 hook(tsc --noEmit)과 PR 검사(ci.yml)가 한다. 값이 없으면 검사는 그대로 돈다.
+const SKIP_BUILD_CHECKS = process.env.SKIP_BUILD_CHECKS === "1";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  ...(SKIP_BUILD_CHECKS
+    ? { typescript: { ignoreBuildErrors: true }, eslint: { ignoreDuringBuilds: true } }
+    : {}),
   // 'standalone' 은 next start 와 호환 안 됨 (PM2 crash loop 원인, 2026-06-21
   // restarts 241회). PM2 가 "next start -p 4000" 사용하므로 standalone 제거.
   // standalone 빌드를 원하면 PM2 script 를 ".next/standalone/server.js" 로 변경.
