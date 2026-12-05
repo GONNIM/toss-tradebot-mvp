@@ -1,0 +1,136 @@
+"""1205-02 계획 화면 고도화 · 화면 소스 대조 시험 (기존 관례: 파이썬으로 화면 파일 글을 확인한다 · 렌더 확인이 아님).
+종목 · 값은 모두 가짜(TESTA)이거나 코드 구조만 본다."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+FE = ROOT / "frontend"
+
+
+def _src(rel: str) -> str:
+    return (FE / rel).read_text(encoding="utf-8")
+
+
+SIGNAL_WORDS = ["골든", "데드", "크로스", "교차", "정배열", "역배열"]
+CHANGED = [
+    "app/plans/new/page.tsx", "app/plans/[id]/page.tsx", "app/plans/page.tsx", "components/plans/WhyCards.tsx",
+    "components/plans/WhenCard.tsx", "components/plans/ModeBand.tsx", "components/plans/planView.ts",
+    "components/stock/NewPlanButton.tsx", "lib/candidate-labels.ts", "lib/plans.ts",
+]
+
+
+def test_s1_new_plan_button_opens_new_screen_without_creating():
+    b = _src("components/stock/NewPlanButton.tsx")
+    assert "/plans/new?symbol=" in b
+    assert "plansApi.create" not in b                       # 빈 초안을 바로 만들지 않는다
+    assert 'data-testid="open-plan-link"' in b              # 열린 계획이 있으면 「열린 계획 보기」 유지
+
+
+def test_s2_new_page_prefill_label_ref_close_not_autofilled():
+    n = _src("app/plans/new/page.tsx")
+    assert 'sp.get("symbol")' in n and "종목 코드" in n and "종목 이름" not in n
+    assert 'data-testid="ref-close"' in n and "자동으로 넣지 않으니" in n
+    # 참고 종가(refPx)는 어떤 입력 칸 상태에도 들어가지 않는다
+    for setter in ["setBuyWatch", "setBuyOrder", "setBudget", "setTp1Watch", "setTp1Order", "setQtyIn"]:
+        assert not re.search(rf"{setter}\([^)]*refPx", n), setter
+    assert "refPx" not in n[n.index("function buildParams"):n.index("const valKey")]   # 보내는 값에도 안 들어감
+
+
+def test_s3_new_page_window_end_required_note_summary_kr():
+    n = _src("app/plans/new/page.tsx")
+    assert "진입 창 끝을 넣어 주십시오" in n and "7일 뒤로 넣기" in n and "sevenDaysLaterKst" in n
+    # 진입 창 끝은 접힌 「더 입력하기」 밖에 있다
+    assert n.index('data-testid="new-window-end"') < n.index('data-testid="new-more"')
+    assert 'data-testid="in-window-end"' in n[:n.index('data-testid="new-more"')]
+    assert "이 계획을 만드는 까닭" in n and "NOTE_MAX" in n and 'maxLength={NOTE_MAX}' in n
+    assert "결과 발표 시각 (실적 · 임상 등 · 선택" in n
+    assert 'data-testid="new-summary"' in n and "승인 전에는 주문 없음" in n
+    assert "보관 초안" in n and "isKrSymbol(sym)" in n and "if (kr) return p" in n    # 국내는 가격 칸 없이 메모만
+    assert "rationale" not in n
+
+
+def test_s4_detail_general_plan_cards_and_no_window_warning():
+    d = _src("app/plans/[id]/page.tsx")
+    assert "hasBioData(p, d.why)" in d and "GeneralReasonCard" in d and "GeneralPriceCard" in d and "GeneralRiskCard" in d
+    assert 'data-testid="plan-summary"' in d and "planView" in d or "planSummary(p)" in d
+    assert 'testid="no-entry-window"' in d and "NO_WINDOW_WARN" in d
+    v = _src("components/plans/planView.ts")
+    assert "진입 창 없음 · 매수 주문은 7일 뒤 만료되고, 계획은 매수 대기로 남습니다." in v
+    assert "실전 계획 · 승인 전에는 주문 없음" in d
+    # 시각 · 영어 약어는 쉬운 말로
+    assert "easyText" in _src("components/plans/WhenCard.tsx") and '"1차 익절"' in v
+
+
+def test_s5_detail_actions_and_cards_not_gated_by_bio():
+    d = _src("app/plans/[id]/page.tsx")
+    start = d.index("{bio ? (")
+    end = d.index(") : (", start)
+    end = d.index(")}", end) + 2
+    after = d[end:]
+    # 승인 · 정지 · 빠진 값 · 걸린 주문 칸은 일반 계획에서도 그대로 그려진다 (바이오 갈래 밖)
+    for needle in ['data-testid="btn-approve"', 'data-testid="btn-stop"', 'data-testid="missing-values"', 'aria-label="다리 비교"',
+                   'data-testid="legs-expected"' if False else 'testid="legs-expected"', 'testid="legs-actual"']:
+        assert needle in after, needle
+    assert "bio &&" not in d and d.count("bio ?") == 1
+    assert 'p.state === "DRAFT" && missing.length > 0' in d                       # 빠진 값 조건 그대로
+    assert "disabled={locked}" in d                                               # 승인 잠금 그대로
+    assert 'data-testid="btn-fix-near-approve"' in d                              # 승인 단추 옆 고치기
+    assert 'market={kr ? "KR" : "US"}' in d                                       # 국내 제목
+
+
+def test_s6_yahoo_price_stays_login_only_and_wording():
+    w = _src("components/plans/WhyCards.tsx")
+    assert w.count("야후 자료라 로그인한 관리자 화면에만 보입니다") == 2
+    assert "/api/v1/stock/${encodeURIComponent(plan.symbol)}/quote" in w and "다시 로그인하면 보입니다" in w
+    assert "선 이름은 그림 아래 범례에 있습니다" not in w
+    assert "!!plan.approved_at" in w and "ASOF_NOTE" in w                         # 「승인한 날의 값」은 승인한 계획만
+    stock = _src("app/stock/[ticker]/page.tsx")
+    assert "PRICE_LOGIN_NOTE" in stock and 'data-testid="price-login-note"' in stock    # 종목 화면 비로그인 잠금 그대로
+    assert "평균 매수가 기준" in w                                                 # 손절 기준 문구 하나
+
+
+def test_s7_when_panel_hides_announce_rows_only():
+    wc = _src("components/plans/WhenCard.tsx")
+    assert 's.key !== "announce" && s.key !== "timestop"' in wc
+    assert "entry_close" in wc and "window_open" in wc
+    d = _src("app/plans/[id]/page.tsx")
+    assert "{!noAnnounce && <Row" in d and d.count("{!noAnnounce && <Row") == 2
+
+
+def test_s8_list_chips_band_ended_line_qty():
+    pg = _src("app/plans/page.tsx")
+    assert "SOURCE_CHIP" in pg and "값 빠짐" in pg and "row-ended-" in pg and "endedLine(p, kst)" in pg
+    assert 'market={isKrSymbol(p.symbol) ? "KR" : "US"}' in pg
+    v = _src("components/plans/planView.ts")
+    assert 'manual: "직접 만듦"' in v and 'draft: "자동(바이오)"' in v
+    band = _src("components/plans/ModeBand.tsx")
+    assert "값이 채워진 초안" in band and "값 빠진 초안" in band and "승인 기다리는 초안" not in band
+    assert "실행기 상태 (모든 계획 공통)" in v and "주문 가능" in v and "주문 불가" in v
+
+
+def test_s9_candidate_labels_shared_and_clean():
+    c = _src("lib/candidate-labels.ts")
+    for key in ["crazy", "moonshot", "serenity", "meme"]:
+        assert f"  {key}: {{" in c, key
+    for word in ["Crazy 후보", "Moonshot 후보", "밈 워치"]:
+        assert word in c                                   # 원래 이름은 괄호로 남는다
+    assert "30" in c and "지난 자료" in _src("app/stock/[ticker]/page.tsx") and "지난 자료" in _src("components/plans/WhyCards.tsx")
+    assert "candidateView" in _src("app/stock/[ticker]/page.tsx") and "candidateView" in _src("components/plans/WhyCards.tsx")
+    assert "frontend/app/lab/page.tsx" in c and "docs/plans/" in c       # 근거 파일을 코드 주석에 적음
+
+
+def test_s10_no_signal_words_or_commands_in_new_text():
+    for rel in CHANGED + ["app/stock/[ticker]/page.tsx"]:
+        t = _src(rel)
+        for w in SIGNAL_WORDS:
+            assert w not in t, (rel, w)
+    c = _src("lib/candidate-labels.ts")
+    for cmd in ["사십시오", "매수하십시오", "사세요", "파십시오", "추천"]:
+        assert cmd not in c, cmd
+
+
+def test_s11_versions():
+    assert 'version="0.3.98"' in (ROOT / "backend/api/main.py").read_text(encoding="utf-8")
+    assert '"version": "0.3.84"' in _src("package.json")

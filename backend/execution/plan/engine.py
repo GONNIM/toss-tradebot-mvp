@@ -90,7 +90,20 @@ APPROVAL_KEYS = ("symbol", "mode", "budget_usd", "buy_watch", "buy_order", "qty"
 
 
 # 계획을 만들 때 받는 값 (그 밖의 키는 버린다)
-PARAM_ALLOWED = set(APPROVAL_KEYS) | {"avg_price", "buy_expire", "tp1_qty", "tp1_mode", "rationale", "warnings", "user_edited"}
+PARAM_ALLOWED = set(APPROVAL_KEYS) | {"avg_price", "buy_expire", "tp1_qty", "tp1_mode", "rationale", "warnings", "user_edited", "note"}
+
+NOTE_MAX = 200      # 1205-02 · 「이 계획을 만드는 까닭」 메모 · 표시 전용(승인 값 · 내용 확인값 · 판 번호에 넣지 않는다)
+
+
+def clean_note(v) -> Optional[str]:
+    """메모를 앞뒤 공백 제거로 정리한다. 빈 값은 None(지움) · 200자를 넘으면 ValueError."""
+    if v is None:
+        return None
+    t = str(v).strip()
+    if len(t) > NOTE_MAX:
+        raise ValueError(f"메모는 {NOTE_MAX}자까지 쓸 수 있습니다")
+    return t or None
+
 
 # 자동 초안에서 대표가 바꿀 수 있는 값 (v4 7절 · 바꾸면 「사용자 수정」 표시 · 매일 다시 계산해도 유지)
 USER_EDITABLE_KEYS = ("budget_usd", "buy_watch", "buy_order", "qty", "tp1_watch", "tp1_order", "ladder_pcts")
@@ -228,6 +241,10 @@ class PlanEngine:
             raise state.TransitionError("같은 종목에 열린 계획이 이미 있습니다")
         plan = Plan(mode=mode, source=source, symbol=symbol, state=state.DRAFT, revision=1)
         p = {k: v for k, v in params.items() if k in PARAM_ALLOWED}      # 허용 목록 밖 키는 버린다 (실행기 내부 값 덮어쓰기 막음)
+        if "note" in p:
+            note = clean_note(p.pop("note"))          # 200자 초과면 ValueError (plan 을 만들기 전에 거절)
+            if note:
+                p["note"] = note
         q = derive_qty(p)
         if q is not None:
             p["qty"] = q                      # 화면이 보낸 qty 와 달라도 서버 계산값을 쓴다
@@ -269,6 +286,19 @@ class PlanEngine:
             plan.revision += 1
             refresh_hash(plan)
             await self._event(s, plan, "draft_edit", f"revision {plan.revision}")
+        return plan
+
+    async def update_note(self, s, plan: Plan, note) -> Plan:
+        """1205-02 · 메모만 고친다. 끝난 계획(TERMINAL)은 제외. 판 번호 · 내용 확인값 · 승인 값은 그대로 (note 는 APPROVAL_KEYS 밖)."""
+        if plan.state in state.TERMINAL:
+            raise state.TransitionError("끝난 계획의 메모는 고칠 수 없습니다")
+        text = clean_note(note)
+        p = params_of(plan)
+        if text:
+            p["note"] = text
+        else:
+            p.pop("note", None)
+        set_params(plan, p)
         return plan
 
     async def approval_block_reason(self, s, plan: Plan) -> Optional[str]:

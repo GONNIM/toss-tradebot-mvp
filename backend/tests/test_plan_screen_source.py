@@ -26,13 +26,13 @@ def test_a_top_line_reasons_and_unknown():
     v = _src("components/plans/planView.ts")
     body = v[v.index("export function orderLine"):]
     for needle in ["실거래 주문이 꺼져 있습니다", "새 주문 멈춤", "매도도 멈춤", "실행기 응답이 끊겼습니다", "토스 연결 오류입니다",
-                   '"확인 못 함"', "주문 안 나감", "주문 나감"]:
+                   '"확인 못 함"', "주문 불가", "주문 가능"]:   # 1205-02 · 「주문 나감」 → 실행기 전체 상태 문구
         assert needle in body, needle
     assert "${KILL_NAME}가 작동 중입니다" in body  # 비상 정지 두 단계(새 주문 멈춤 / 매도도 멈춤)를 까닭으로
     # 상태를 못 읽으면(failed 또는 data 없음) 「주문 나감」이 아니라 「확인 못 함」
     assert re.search(r'if \(failed \|\| !st\) return \{ state: "unknown", head: "확인 못 함"', body)
     band = _src("components/plans/ModeBand.tsx")
-    assert "승인 기다리는 초안" in band and 'p.state === "DRAFT"' in band
+    assert "값이 채워진 초안" in band and "draftCounts" in band    # 1205-02 · 「승인 기다리는 초안」 → 채워진 초안 · 빠진 초안
     # 칩 7개는 「자세히」 안
     details = band[band.index("<details"):]
     for tid in ["band-live", "band-paper", "band-kill", "band-heartbeat", "chip-ws", "chip-resync", "chip-toss"]:
@@ -56,7 +56,7 @@ def test_b_card_five_lines_no_dollar_stop():
 
 def test_c_missing_list_fix_and_lock():
     v = _src("components/plans/planView.ts")
-    for needle in ['"수량 0"', '"매수 감시가"', '"매수 주문가"', '"평균 단가"']:
+    for needle in ['"수량"', '"매수 감시가"', '"매수 주문가"', '"평균 단가"']:
         assert needle in v, needle
     d = _src("app/plans/[id]/page.tsx")
     assert "missingValues(p)" in d and 'testid="missing-values"' in d
@@ -75,8 +75,9 @@ def test_d_new_plan_four_fields_two_prices_sent_separately():
     head, more = n.split('data-testid="new-more"')
     for tid in ["in-symbol", "in-budget", "in-buy-watch", "in-buy-order"]:
         assert f'data-testid="{tid}"' in head, tid
-    for tid in ["in-mode", "in-tp1-watch", "in-tp1-order", "in-announce", "in-close", "in-window-end"]:
+    for tid in ["in-mode", "in-tp1-watch", "in-tp1-order", "in-announce", "in-close"]:
         assert f'data-testid="{tid}"' in more and f'data-testid="{tid}"' not in head, tid
+    assert 'data-testid="in-window-end"' in head          # 1205-02 · 진입 창 끝은 접힌 칸 밖 필수 칸
     # 보내는 값 모양 그대로: 두 가격을 따로 보낸다
     assert "budget_usd: b, buy_watch: w, buy_order: o, qty: q," in n
     # 손절은 입력 없음 · 보여 주기만

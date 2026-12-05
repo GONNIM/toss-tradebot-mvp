@@ -3,14 +3,22 @@
 // 1125-02 · 계획 상세 「이 종목이 계획에 오른 까닭 · 가격 흐름 · 위험 확인」 카드 + 목록 한 줄.
 // 표시 전용 — 서버 `why` 값(자료가 없으면 null)과 기존 시세 API 를 그대로 보여 준다. 점수 · 순위 · 주문 · 승인 값에 쓰이지 않는다.
 // 낱말 규칙: 방향은 「후보 방향 · 자동 낱말 표시 · 확정 전」 · 날짜는 「1차 완료 예정일 · 결과 발표일 아님 · 등록부 · 추정」 · 매매 지시 문장 없음.
+// 1205-02 · 바이오 자료가 없는 계획(직접 만든 일반 종목)은 까닭 = 내 메모 + 후보 요약 · 가격 그림 = 종목 화면 부품 · 위험 칸은 해당 없음 한 줄.
+import { useState } from "react";
 import type { ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { QuoteDetails } from "@/components/biotech/QuotePanel";
+import { candidateView, splitRecentOld } from "@/lib/candidate-labels";
+import { todayKst } from "@/lib/stock-display";
+import { NOTE_MAX } from "@/components/plans/planView";
+import { BTN_LINE, BTN_PRIMARY, Notice } from "@/components/plans/ui";
 import { MaChart } from "@/components/account/MaChart";
 import type { HLine } from "@/components/account/Week40Chart";
 import { Chip } from "@/components/plans/ui";
 import { BIOTECH_BASIS_LINE, QuoteView, md, ratioPct, usd } from "@/lib/biotech-quote";
 import type { Plan, PlanWhy, WhyBrief, WhyRisk } from "@/lib/plans";
-import { num } from "@/lib/plans";
+import { errText, isKrSymbol, num, plansApi, TERMINAL_STATES } from "@/lib/plans";
 import { parseServerIso } from "@/lib/time";
 import { cardText, conditionsLine, insiderTxLine, mcapBadge, mentionSentence, shortName, trialSentence } from "@/lib/biotech-display";
 
@@ -97,14 +105,17 @@ export function WhyCard({ plan, why }: { plan: Plan; why: PlanWhy | null | undef
           {createdMd(plan.created_at) && <p className="text-xs text-muted-foreground tabular-nums" data-testid="why-created">초안 만든 날 {createdMd(plan.created_at)} (한국 시각)</p>}
         </div>
       ) : (
-        <p className="rounded-lg bg-muted/50 px-3 py-2 text-sm" data-testid="why-rule">직접 만든 계획이라 자동 초안 규칙은 해당 없습니다. 아래는 오늘 자료입니다.</p>
+        <>
+          <p className="rounded-lg bg-muted/50 px-3 py-2 text-sm" data-testid="why-rule">직접 만든 계획이라 자동 초안 규칙은 해당 없습니다. 아래는 오늘 자료입니다.</p>
+          <NoteBox plan={plan} />
+        </>
       )}
 
       {r ? (
         <div className="space-y-2" data-testid="why-radar">
           <h4 className="text-sm font-semibold text-muted-foreground">바이오 레이더{why.asof ? ` · ${md(why.asof)} 자료 기준` : ""}</h4>
           <p className="text-xs text-muted-foreground">
-            화면을 열 때 가장 최근 자료를 읽습니다.{!draft && ` ${ASOF_NOTE}`}
+            화면을 열 때 가장 최근 자료를 읽습니다.{!!plan.approved_at && ` ${ASOF_NOTE}`}
           </p>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             <MiniCell testid="why-rank" label="순위" value={<>{r.rank} <span className="text-sm font-normal text-muted-foreground">/ {r.total}</span></>} note={`점수 ${f2(r.score)}`} />
@@ -118,7 +129,7 @@ export function WhyCard({ plan, why }: { plan: Plan; why: PlanWhy | null | undef
         <p className="rounded-lg border border-border px-3 py-2 text-sm" data-testid="why-not-in-radar">
           오늘 레이더에 없음{draft ? " · 초안은 진입 창이 닫히면 만료" : ""}
           {why.asof ? <span className="text-muted-foreground"> ({md(why.asof)} 자료 기준)</span> : null}
-          {!draft && <span className="block text-xs text-muted-foreground" data-testid="why-asof-note">{ASOF_NOTE}</span>}
+          {!!plan.approved_at && <span className="block text-xs text-muted-foreground" data-testid="why-asof-note">{ASOF_NOTE}</span>}
         </p>
       )}
 
@@ -258,6 +269,12 @@ async function fetchQuote(ticker: string): Promise<QuoteView | null> {
   return (await res.json()) as QuoteView;
 }
 
+/** 손절 기준은 한 가지: 평균 매수가 기준 · 체결 전에는 매수 감시가로 미리 잡은 추정 값 (1205-02) */
+function stopNote(pl: ReturnType<typeof priceLines>): string {
+  const pct = `−${((pl.stopPct ?? 0) * 100).toFixed(0)}%`;
+  return pl.stopBase === "avg" ? `평균 매수가 기준 ${pct} · 추정 · 보장 아님` : `평균 매수가 기준 ${pct} · 체결 전이라 매수 감시가로 미리 잡은 값 · 추정 · 보장 아님`;
+}
+
 export function PriceCard({ plan }: { plan: Plan }) {
   const q = useQuery({ queryKey: ["plans", "quote", plan.symbol], queryFn: () => fetchQuote(plan.symbol), staleTime: 60_000, retry: false });
   const pl = priceLines(plan);
@@ -288,10 +305,139 @@ export function PriceCard({ plan }: { plan: Plan }) {
         <MiniCell
           label="손절 첫 값"
           value={pl.stop !== null ? pl.stop.toFixed(2) : "—"}
-          note={pl.stopPct !== null ? `${pl.stopBase === "avg" ? "평균 매수가" : "매수 감시가"} −${(pl.stopPct * 100).toFixed(0)}% 기준 · 추정 · 보장 아님` : undefined}
+          note={pl.stopPct !== null ? stopNote(pl) : undefined}
         />
       </div>
-      <p className="text-xs text-muted-foreground">종가 · 52주 · 시가총액 · 공매도 비율은 야후 자료라 로그인 화면에만 보입니다. 선 이름은 그림 아래 범례에 있습니다.</p>
+      <p className="text-xs text-muted-foreground">종가 · 52주 · 시가총액 · 공매도 비율은 야후 자료라 로그인한 관리자 화면에만 보입니다.</p>
+    </section>
+  );
+}
+
+// ───────── 1205-02 · 바이오 자료가 없는 계획 ─────────
+
+export const GENERAL_WHY_TITLE = "이 계획을 만드는 까닭";
+export const GENERAL_RISK_NOTE = "위험 확인은 바이오 종목 전용 확인(계속기업 · 증자 · 임상 · 8-K)이라 이 계획에는 해당 없습니다.";
+
+/** 메모 한 줄 보기 + 고치기 (끝난 계획은 고칠 수 없음) · 메모는 판 번호 · 내용 확인값 · 승인 값에 들어가지 않는다 */
+export function NoteBox({ plan }: { plan: Plan }) {
+  const qc = useQueryClient();
+  const note = typeof plan.params.note === "string" ? plan.params.note : "";
+  const [edit, setEdit] = useState(false);
+  const [text, setText] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const ended = TERMINAL_STATES.includes(plan.state);
+  async function save() {
+    setBusy(true);
+    setErr(null);
+    try {
+      await plansApi.editNote(plan.id, text.trim());
+      await qc.invalidateQueries({ queryKey: ["plans"] });
+      setEdit(false);
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="space-y-2" data-testid="plan-note">
+      <h4 className="text-sm font-semibold text-muted-foreground">내가 적은 까닭 (메모)</h4>
+      {!edit && <p className="whitespace-pre-wrap break-words text-sm" data-testid="plan-note-text">{note || "적어 둔 까닭이 없습니다."}</p>}
+      {edit && (
+        <div className="space-y-2">
+          <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={NOTE_MAX} rows={3} aria-label="메모 고치기" data-testid="in-plan-note"
+            className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+          <p className="text-xs text-muted-foreground tabular-nums">{text.length}/{NOTE_MAX}자 · 메모를 고쳐도 판 번호와 확인 코드는 그대로입니다.</p>
+          {err && <Notice tone="warn" testid="note-error">{err}</Notice>}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={save} disabled={busy} aria-label="메모 저장" data-testid="btn-note-save" className={BTN_PRIMARY}>{busy ? "저장 중" : "메모 저장"}</button>
+            <button type="button" onClick={() => setEdit(false)} aria-label="메모 고치기 닫기" className={BTN_LINE}>닫기</button>
+          </div>
+        </div>
+      )}
+      {!edit && !ended && (
+        <button type="button" onClick={() => { setText(note); setErr(null); setEdit(true); }} aria-label="메모 고치기" data-testid="btn-note-edit" className={BTN_LINE}>
+          {note ? "메모 고치기" : "메모 적기"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** 종목 화면과 같은 이름표로 보이는 후보 요약 (저장된 자료 · 30일 넘은 자료는 아래 「지난 자료」) */
+function CandidateSummary({ symbol }: { symbol: string }) {
+  const q = useQuery({ queryKey: ["stock", "overview", symbol], queryFn: () => api.stock.overview(symbol), staleTime: 60_000, retry: false });
+  if (q.isLoading) return <p className="text-sm text-muted-foreground">후보 자료를 읽는 중입니다</p>;
+  if (q.error || !q.data) return <p className="text-sm text-muted-foreground" data-testid="cand-error">후보 자료를 읽지 못했습니다. 계획 값에는 영향이 없습니다.</p>;
+  const { recent, old } = splitRecentOld(q.data.signals, todayKst());
+  if (recent.length === 0 && old.length === 0) return <p className="text-sm text-muted-foreground" data-testid="cand-none">이 사이트가 모은 후보 자료가 없습니다.</p>;
+  const row = (sg: (typeof recent)[number]) => {
+    const v = candidateView(sg);
+    return (
+      <li key={sg.source} className="space-y-0.5 py-2" data-testid={`cand-${sg.source}`}>
+        <p className="text-sm font-medium">{v.title}{sg.as_of ? <span className="ml-2 text-xs font-normal tabular-nums text-muted-foreground">{sg.as_of}</span> : null}</p>
+        {v.meaning && <p className="text-xs text-muted-foreground">{v.meaning}</p>}
+        <p className="text-sm tabular-nums">{v.summary}</p>
+        {v.explain && <p className="text-xs text-muted-foreground">{v.explain}</p>}
+      </li>
+    );
+  };
+  return (
+    <div className="space-y-1" data-testid="cand-summary">
+      <h4 className="text-sm font-semibold text-muted-foreground">후보 요약 (이 사이트가 저장한 자료 · 추정 · 보장 아님)</h4>
+      {recent.length > 0 && <ul className="divide-y divide-border">{recent.map(row)}</ul>}
+      {old.length > 0 && (
+        <div data-testid="cand-old">
+          <h4 className="pt-2 text-sm font-semibold text-muted-foreground">지난 자료 (30일이 넘은 자료)</h4>
+          <ul className="divide-y divide-border">{old.map(row)}</ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 바이오 자료가 없는 계획의 까닭 카드 = 내 메모 + 후보 요약 */
+export function GeneralReasonCard({ plan }: { plan: Plan }) {
+  return (
+    <section aria-label={GENERAL_WHY_TITLE} data-testid="why-card" className={CARD_BOX}>
+      <h3 className="text-base font-bold">{GENERAL_WHY_TITLE}</h3>
+      <NoteBox plan={plan} />
+      <CandidateSummary symbol={plan.symbol} />
+    </section>
+  );
+}
+
+/** 바이오 자료가 없는 계획의 가격 그림 = 종목 화면과 같은 부품(QuoteDetails) · 야후 자료라 로그인한 관리자 화면에서만 읽는다 */
+export function GeneralPriceCard({ plan }: { plan: Plan }) {
+  const pl = priceLines(plan);
+  return (
+    <section aria-label="가격 흐름" data-testid="price-card" className={CARD_BOX}>
+      <h3 className="text-base font-bold">가격 흐름 · 종목 화면과 같은 그림</h3>
+      {isKrSymbol(plan.symbol) ? (
+        <p className="text-sm text-muted-foreground" data-testid="price-none">국내 종목의 가격 그림은 종목 화면에서 보실 수 있습니다.</p>
+      ) : (
+        <QuoteDetails
+          ticker={plan.symbol}
+          name={plan.name ?? undefined}
+          endpoint={`/api/v1/stock/${encodeURIComponent(plan.symbol)}/quote`}
+          errorText={{ 401: "다시 로그인하면 보입니다", 404: "이 사이트 저장 목록에 없는 종목이어서 가격 자료를 모으지 않습니다" }}
+        />
+      )}
+      <div className="grid grid-cols-2 gap-2" data-testid="price-lines">
+        <MiniCell label="매수 감시가" value={pl.buy !== null ? pl.buy.toFixed(2) : "—"} note="계획 값" />
+        <MiniCell label="손절 첫 값" value={pl.stop !== null ? pl.stop.toFixed(2) : "—"} note={pl.stopPct !== null ? stopNote(pl) : undefined} />
+      </div>
+      <p className="text-xs text-muted-foreground">종가 · 52주 · 시가총액 · 공매도 비율은 야후 자료라 로그인한 관리자 화면에만 보입니다.</p>
+    </section>
+  );
+}
+
+export function GeneralRiskCard() {
+  return (
+    <section aria-label="위험 확인" data-testid="risk-card" className={CARD_BOX}>
+      <h3 className="text-base font-bold">위험 확인</h3>
+      <p className="text-sm text-muted-foreground" data-testid="risk-na">{GENERAL_RISK_NOTE}</p>
     </section>
   );
 }
