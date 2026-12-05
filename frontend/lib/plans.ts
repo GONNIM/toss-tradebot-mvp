@@ -21,6 +21,8 @@ export interface PlanParams {
   entry_close_at?: string | null;
   entry_window_end?: string | null;
   adopt?: { qty?: number | string; avg_price?: number | string; trailing?: boolean; peak?: number | string } | null;
+  /** 1205-02 · 「이 계획을 만드는 까닭」 메모 (200자까지 · 표시 전용 · 승인 값 · 내용 확인값에 들어가지 않음) */
+  note?: string | null;
   [k: string]: unknown;
 }
 
@@ -98,6 +100,8 @@ export interface PlanWhy {
 
 /** 목록 한 줄 · 서버가 더해 준 칸 (live_cond_count · tp1_mode · price · price_at) */
 export interface PlanRow extends Plan {
+  /** 1205-02 · 끝난 계획만 · 서버가 마지막 단계 기록에서 읽어 준 끝난 까닭 · 시각 (없으면 null) */
+  ended?: { reason: string | null; at: string | null } | null;
   live_cond_count?: number;
   tp1_mode?: "register" | "watch" | null;
   price?: number | null;
@@ -292,6 +296,8 @@ export const plansApi = {
   create: (b: { symbol: string; mode: PlanMode; source: "manual" | "adopt"; params: PlanParams }) =>
     call<{ plan: Plan }>("POST", "", b),
   edit: (id: number, values: Record<string, unknown>) => call<{ plan: Plan }>("PATCH", `/${id}`, { values }),
+  /** 1205-02 · 메모만 고친다 (판 번호 · 내용 확인값은 그대로 · 끝난 계획은 서버가 막음) */
+  editNote: (id: number, note: string) => call<{ plan: Plan }>("PATCH", `/${id}/note`, { note }),
   stop: (id: number) => call<{ halted: boolean; plan: Plan }>("POST", `/${id}/stop`),
   cancel: (id: number) =>
     call<{ cancelled?: boolean; queued?: number; executor_enabled?: boolean; message?: string; plan?: Plan }>("POST", `/${id}/cancel`),
@@ -389,6 +395,11 @@ export function num(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** 1205-02 · 국내 종목 코드 (영문 대문자 · 숫자 6자 · 숫자 하나 이상 · 서버 broker_links.is_kr_code 와 같은 기준) */
+export function isKrSymbol(sym: string | null | undefined): boolean {
+  return /^(?=.*\d)[A-Z0-9]{6}$/.test((sym ?? "").trim().toUpperCase());
+}
+
 export function usd(v: unknown, digits = 2): string {
   const n = num(v);
   return n === null ? "—" : `$${n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
@@ -397,6 +408,12 @@ export function usd(v: unknown, digits = 2): string {
 export function shares(v: unknown): string {
   const n = num(v);
   return n === null ? "—" : `${n.toLocaleString("ko-KR")}주`;
+}
+
+/** 1205-02 · 수량 표기 하나: 없거나 0 이면 「정해지지 않음」 · 있으면 「N주」 */
+export function qtyText(v: unknown): string {
+  const n = num(v);
+  return n === null || n <= 0 ? "정해지지 않음" : shares(n);
 }
 
 export function kst(iso: string | null | undefined): string {

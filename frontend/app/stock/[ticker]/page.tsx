@@ -29,6 +29,7 @@ import { marketText, staleBadge, todayKst } from "@/lib/stock-display";
 import { priceText } from "@/lib/holdings-display";
 import { outcomeText } from "@/lib/outcome-display";
 import { normalizeTicker } from "@/components/stock/StockLink";
+import { candidateView, splitRecentOld } from "@/lib/candidate-labels";
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -252,23 +253,41 @@ const ADMIN_ONLY_LINKS = new Set<string>(["/lab/crazy", "/lab/moonshot", "/biote
 function SignalRow({ s, isAdmin }: { s: StockSignal; isAdmin: boolean }) {
   // 1128-01 · 자료가 오래됐으면 회색 안내를 붙인다 (숨기지 않음 · 기준은 lib/stock-display.ts)
   const stale = staleBadge(s.source, s.as_of, todayKst());
+  const v = candidateView(s); // 1205-02 단계 5 · 쉬운 이름 + 한 줄 뜻 (계획 상세와 같은 이름표)
   return (
     <li className="space-y-1 border-b border-border py-2 last:border-0">
       <div className="flex flex-wrap items-baseline gap-2">
-        <span className="text-sm font-medium">{s.label}</span>
+        <span className="text-sm font-medium">{v.title}</span>
         {s.as_of && <span className="text-xs tabular-nums text-muted-foreground">{s.as_of}</span>}
         {stale && (
           <span className="rounded-lg bg-muted px-2 py-0.5 text-[11px] text-muted-foreground" data-testid="stale-badge">{stale}</span>
         )}
       </div>
-      <p className="text-sm tabular-nums">{s.summary}</p>
-      {s.explain && <p className="text-xs text-muted-foreground">{s.explain}</p>}
+      {v.meaning && <p className="text-xs text-muted-foreground" data-testid="signal-meaning">{v.meaning}</p>}
+      <p className="text-sm tabular-nums">{v.summary}</p>
+      {v.explain && <p className="text-xs text-muted-foreground">{v.explain}</p>}
       {s.link && (isAdmin || !ADMIN_ONLY_LINKS.has(s.link)) && (
         <Link href={s.link} className="inline-flex min-h-[44px] items-center text-sm font-medium text-primary hover:text-primary/70">
           자세히
         </Link>
       )}
     </li>
+  );
+}
+
+// 1205-02 단계 5 · 30일이 넘은 자료는 「지난 자료」로 아래에 따로 둔다 (오늘 자료와 섞이지 않게)
+function SignalGroups({ signals, isAdmin }: { signals: StockSignal[]; isAdmin: boolean }) {
+  const { recent, old } = splitRecentOld(signals, todayKst());
+  return (
+    <>
+      {recent.length > 0 && <ul>{recent.map((s) => <SignalRow key={s.source} s={s} isAdmin={isAdmin} />)}</ul>}
+      {old.length > 0 && (
+        <div className="space-y-1" data-testid="signals-old">
+          <h3 className="pt-2 text-sm font-semibold text-muted-foreground">지난 자료 (30일이 넘은 자료)</h3>
+          <ul>{old.map((s) => <SignalRow key={s.source} s={s} isAdmin={isAdmin} />)}</ul>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -330,7 +349,7 @@ export default function StockPage() {
         {d.signals.length === 0 ? (
           <p className="text-sm text-muted-foreground">이 사이트가 모은 신호가 없습니다</p>
         ) : (
-          <ul>{d.signals.map((s) => <SignalRow key={s.source} s={s} isAdmin={d.is_admin} />)}</ul>
+          <SignalGroups signals={d.signals} isAdmin={d.is_admin} />
         )}
       </Card>
 

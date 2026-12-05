@@ -12,7 +12,7 @@ import { useParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   plansApi, MODE_LABEL, STATE_LABEL, STATE_FLOW, TERMINAL_STATES, ROLE_LABEL, LEG_STATUS_LABEL, TAG_LABEL, VALUE_LABEL, PLAN_SOURCE_LABEL,
-  errText, isStale, STALE_MSG, kst, num, pct, shares, usd, TP1_MODE_LABEL,
+  errText, isKrSymbol, isStale, STALE_MSG, kst, num, pct, qtyText, shares, usd, TP1_MODE_LABEL,
 } from "@/lib/plans";
 import type { ActualLeg, Leg, Plan, PlanDetail } from "@/lib/plans";
 import { upDownText } from "@/lib/updown";
@@ -20,10 +20,13 @@ import { AdoptNotice } from "@/components/plans/AdoptNotice";
 import { CodeDialog } from "@/components/plans/CodeDialog";
 import { UnknownOrdersPanel } from "@/components/plans/UnknownOrders";
 import { usePlanStatus } from "@/components/plans/ModeBand";
-import { ADOPT_NAME, KILL_NAME, PRICE_NOTE, TAG_NAME, ladderLine, missingValues } from "@/components/plans/planView";
+import {
+  ADOPT_NAME, KILL_NAME, closeAfterWindow, NO_CLOSE_WARN, NO_WINDOW_WARN, PRICE_NOTE, TAG_NAME, hasBioData, ladderLine, missingValues, noEntryClose, noEntryWindow, planSummary, windowWarnAction,
+  sevenDaysLaterKst, toKstInput,
+} from "@/components/plans/planView";
 import { StockLabel } from "@/components/stock/StockLabel";
 import { WhenPanel } from "@/components/plans/WhenCard";
-import { PriceCard, RiskCard, WhyCard } from "@/components/plans/WhyCards";
+import { GeneralPriceCard, GeneralReasonCard, GeneralRiskCard, PriceCard, RiskCard, WhyCard } from "@/components/plans/WhyCards";
 import { BTN_LINE, BTN_PRIMARY, BTN_WARN, Field, INPUT, Notice, Row } from "@/components/plans/ui";
 
 const HALTABLE = ["APPROVED", "ENTRY_ARMED", "ENTRY_RETRY", "HOLDING", "TP1_WAIT", "TRAILING", "ADOPT_PENDING"];
@@ -240,7 +243,8 @@ export default function PlanDetailPage() {
   const status = usePlanStatus();
   // C · 초안 고치기 입력 (빠진 값을 채운다)
   const [fixOpen, setFixOpen] = useState(false);
-  const [fx, setFx] = useState({ budget: "", watch: "", order: "", qty: "", avg: "" });
+  const [fx, setFx] = useState({ budget: "", watch: "", order: "", qty: "", avg: "", win: "" });
+  const [winInit, setWinInit] = useState(""); // 고치기를 열 때 진입 창 끝 칸에 채운 값 (바뀌었을 때만 시각 값을 보낸다)
 
   // 승인 대화상자 입력
   const [tickerIn, setTickerIn] = useState("");
@@ -267,7 +271,8 @@ export default function PlanDetailPage() {
     if (fixOpen && p) {
       const pos = (v: unknown) => { const n = num(v); return n !== null && n > 0 ? String(n) : ""; };
       const a = p.params.adopt;
-      setFx({ budget: pos(p.params.budget_usd), watch: pos(p.params.buy_watch), order: pos(p.params.buy_order), qty: pos(a?.qty ?? p.params.qty ?? p.qty), avg: pos(a?.avg_price ?? p.avg_price) });
+      setFx({ budget: pos(p.params.budget_usd), watch: pos(p.params.buy_watch), order: pos(p.params.buy_order), qty: pos(a?.qty ?? p.params.qty ?? p.qty), avg: pos(a?.avg_price ?? p.avg_price), win: toKstInput(p.params.entry_window_end) });
+      setWinInit(toKstInput(p.params.entry_window_end));
     }
     // 처음 열 때만 채운다 (입력 중에 서버 값이 새로 와도 덮어쓰지 않는다)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -382,6 +387,11 @@ export default function PlanDetailPage() {
       put("buy_watch", fx.watch, "매수 감시가");
       put("buy_order", fx.order, "매수 주문가");
       put("qty", fx.qty, "수량", true);
+      if (fx.win && fx.win !== winInit && !isKrSymbol(p.symbol)) {
+        values.entry_window_end = `${fx.win}:00+09:00`;
+        // 실행기는 「매수 대기」에서 매수 마감 시각만 보고 매수를 취소한다 · 비어 있거나 새 진입 창 끝보다 늦으면 같은 시각을 함께 보낸다(더 이르면 그대로)
+        if (!p.params.entry_close_at || closeAfterWindow(p.params.entry_close_at, values.entry_window_end)) values.entry_close_at = `${fx.win}:00+09:00`;
+      }
     }
     if (bad.length > 0) { setEditErr(bad.join(" ")); return; }
     if (Object.keys(values).length === 0) { setEditErr("고칠 값을 한 칸 이상 넣어 주십시오."); return; }
@@ -411,6 +421,11 @@ export default function PlanDetailPage() {
   }
 
   const missing = missingValues(p);
+  const bio = hasBioData(p, d.why);
+  const noWindow = noEntryWindow(p);
+  const noClose = noEntryClose(p);
+  const kr = isKrSymbol(p.symbol);
+  const noAnnounce = !p.params.announce_at;
   const locked = p.state === "DRAFT" && missing.length > 0;
   const lad = ladderLine(p.params);
   // 조회가 실패했으면 옛 값이 남아 있어도 단정하지 않는다 (위쪽 띠 ModeBand 와 같은 기준)
@@ -433,12 +448,12 @@ export default function PlanDetailPage() {
   return (
     <div className="space-y-4">
       <section aria-label="계획 종류 띠" data-testid="plan-mode-band" className={`rounded-lg border px-3 py-2 text-sm font-semibold ${isPaper ? "border-warn/40 bg-warn/5 text-warn" : "border-primary/40 bg-primary/10 text-primary"}`}>
-        {isPaper ? "모의 시험 · 토스 주문 없음" : p.mode === "test" ? "실제 주문 시험" : "실전"}
+        {isPaper ? "모의 시험 · 토스 주문 없음" : p.mode === "test" ? "실제 주문 시험" : p.state === "DRAFT" ? "실전 계획 · 승인 전에는 주문 없음" : "실전 계획"}
         {isAdopt ? ` · ${ADOPT_NAME}` : ""}
       </section>
 
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 className="text-xl font-bold" data-testid="plan-title">#{p.id} <StockLabel code={p.symbol} name={p.name} market="US" layout="inline" /></h2>
+        <h2 className="text-xl font-bold" data-testid="plan-title">#{p.id} <StockLabel code={p.symbol} name={p.name} market={kr ? "KR" : "US"} layout="inline" /></h2>
         <span data-testid="plan-state" className="text-sm font-semibold">{STATE_LABEL[p.state] ?? "알 수 없는 단계"}</span>
         <details className="text-xs text-muted-foreground" data-testid="plan-internal">
           <summary className="cursor-pointer" aria-label="판 번호와 내용 확인값 펼치기">자세히</summary>
@@ -449,15 +464,36 @@ export default function PlanDetailPage() {
         </Link>
       </header>
 
+      <p data-testid="plan-summary" className="rounded-lg border border-primary/40 bg-primary/5 px-3 py-2 text-sm">
+        <span className="font-semibold">이 계획 한 줄 · </span>{planSummary(p)}
+      </p>
+
       {/* 1125-02 · 표시 전용 카드 (서버 why · 기존 시세 API) · 승인 값 · 주문과 무관 */}
-      <WhyCard plan={p} why={d.why} />
-      <PriceCard plan={p} />
-      <RiskCard why={d.why} />
+      {bio ? (
+        <>
+          <WhyCard plan={p} why={d.why} />
+          <PriceCard plan={p} />
+          <RiskCard why={d.why} />
+        </>
+      ) : (
+        <>
+          <GeneralReasonCard plan={p} />
+          <GeneralPriceCard plan={p} />
+          <GeneralRiskCard />
+        </>
+      )}
+
+      {(noWindow || noClose) && (
+        <Notice tone="warn" testid="no-entry-window">
+          {noWindow ? NO_WINDOW_WARN : NO_CLOSE_WARN}
+          {windowWarnAction(p.state)}
+        </Notice>
+      )}
 
       <WhenPanel when={p.when}>
         {p.state === "DRAFT" && (
           <div className="flex flex-wrap items-end gap-2">
-            <Field label="발표 시각 입력 (한국 시각)">
+            <Field label="결과 발표 시각 입력 (실적 · 임상 등 · 한국 시각)">
               <input type="datetime-local" value={announce} onChange={(e) => setAnnounce(e.target.value)} aria-label="발표 시각" data-testid="in-announce" className={INPUT} />
             </Field>
             <button type="button" onClick={saveAnnounce} disabled={!announce} aria-label="발표 시각 저장" data-testid="btn-save-announce" className={BTN_LINE}>
@@ -474,7 +510,12 @@ export default function PlanDetailPage() {
             빠진 값이 있어 승인할 수 없습니다 ·{" "}
             <span data-testid="missing-list">{missing.map((m) => m.label).join(" · ")}</span>
           </p>
-          {!isAdopt && <p className="text-xs">수량은 예산 ÷ (매수가 × 1.001) 을 6 의 배수로 내려 서버가 정합니다. 예산이 작으면 0 이 됩니다.</p>}
+          {!isAdopt && (
+            <details className="text-xs" data-testid="qty-rule">
+              <summary className="min-h-[32px] cursor-pointer" aria-label="수량이 정해지는 방식 펼치기">수량은 어떻게 정해지나요</summary>
+              <p>서버가 예산을 매수가로 나눠 정합니다 (예산 ÷ (매수가 × 1.001) 을 6 의 배수로 내림). 예산이 작으면 수량이 정해지지 않습니다.</p>
+            </details>
+          )}
           <button type="button" onClick={() => setFixOpen((v) => !v)} aria-label="빠진 값 고치기" data-testid="btn-fix" className={BTN_LINE}>
             {fixOpen ? "고치기 닫기" : "고치기"}
           </button>
@@ -499,6 +540,14 @@ export default function PlanDetailPage() {
             <Field label="수량 (주)" hint={isAdopt ? undefined : "예산과 매수 주문가가 있으면 서버가 수량을 다시 정합니다."}>
               <input inputMode="numeric" value={fx.qty} onChange={(e) => setFx({ ...fx, qty: e.target.value })} aria-label="고칠 수량" data-testid="fx-qty" className={INPUT} />
             </Field>
+            {!isAdopt && !kr && (
+              <div className="space-y-2 sm:col-span-2" data-testid="fx-window">
+                <Field label="진입 창 끝 (한국 시각 · 꼭 넣어 주십시오)" hint="저장하면 매수 마감도 같은 시각으로 함께 저장됩니다(매수 마감이 비었거나 이 시각보다 늦을 때만 · 더 이르면 그대로). 이 시각이 지나면 실행기가 아직 안 산 매수 주문을 취소합니다. 비워 두면 7일 뒤 만료됩니다.">
+                  <input type="datetime-local" value={fx.win} onChange={(e) => setFx({ ...fx, win: e.target.value })} aria-label="고칠 진입 창 끝" data-testid="fx-window-end" className={INPUT} />
+                </Field>
+                <button type="button" onClick={() => setFx({ ...fx, win: sevenDaysLaterKst() })} aria-label="진입 창 끝을 7일 뒤로 넣기" data-testid="fx-window-7d" className={BTN_LINE}>7일 뒤로 넣기</button>
+              </div>
+            )}
             {isAdopt && (
               <Field label="평균 단가 (달러)"><input inputMode="decimal" value={fx.avg} onChange={(e) => setFx({ ...fx, avg: e.target.value })} aria-label="고칠 평균 단가" data-testid="fx-avg" className={INPUT} /></Field>
             )}
@@ -533,16 +582,16 @@ export default function PlanDetailPage() {
 
       <section aria-label="계획 값" className="rounded-[14px] border border-border bg-card px-3">
         <dl>
-          <Row k="수량" v={shares(qty)} testid="val-qty" />
+          <Row k="수량" v={qtyText(qty)} testid="val-qty" />
           <Row k="예산" v={usd(p.params.budget_usd)} testid="val-budget" />
           <Row k="매수 감시가 / 주문가" v={`${usd(p.params.buy_watch, 4)} / ${usd(p.params.buy_order, 4)}`} testid="val-buy" />
           <Row k="1차 익절 감시가 / 주문가" v={`${usd(p.params.tp1_watch, 4)} / ${usd(p.params.tp1_order, 4)}`} testid="val-tp1" />
           <Row k="손절" v={lad.text.replace("손절: ", "")} testid="val-ladder" />
           <Row k="평균 단가" v={usd(p.avg_price, 4)} testid="val-avg" />
           <Row k="고점" v={usd(p.peak_price, 4)} testid="val-peak" />
-          <Row k="발표 시각" v={kst(p.params.announce_at as string | null)} testid="val-announce" />
-          <Row k="매수 마감 · 진입 창 끝" v={`${kst(p.params.entry_close_at as string | null)} · ${kst(p.params.entry_window_end as string | null)}`} testid="val-close" />
-          <Row k="시간 손절 단계" v={TIMESTOP_LABEL[p.timestop_stage] ?? "알 수 없음"} testid="val-timestop" />
+          {!noAnnounce && <Row k="결과 발표 시각" v={kst(p.params.announce_at as string | null)} testid="val-announce" />}
+          <Row k="매수 마감 · 진입 창 끝" v={`${kst(p.params.entry_close_at as string | null)} · ${noWindow ? "없음 (7일 뒤 만료)" : kst(p.params.entry_window_end as string | null)}`} testid="val-close" />
+          {!noAnnounce && <Row k="시간 손절 단계" v={TIMESTOP_LABEL[p.timestop_stage] ?? "알 수 없음"} testid="val-timestop" />}
           <Row k="승인한 사람" v={p.approved_by ?? "아직 승인 전"} testid="val-approver" />
         </dl>
         <p className="pb-2 text-xs text-muted-foreground" data-testid="val-note">{PRICE_NOTE}</p>
@@ -557,7 +606,7 @@ export default function PlanDetailPage() {
             testid="val-pnl"
             tone={upDownText(pnl ? pnl.usd : null)}
           />
-          <Row k="다음 시간대 전환 시각 (한국 시각)" v={kstNow(live?.next_swap_at)} testid="val-next-switch" />
+          <Row k="주문 시간대가 바뀌는 다음 시각 (정규장 · 장 전 · 장 후 · 한국 시각)" v={kstNow(live?.next_swap_at)} testid="val-next-switch" />
           <Row k="1차 익절까지 %" v={live?.tp1_gap_pct != null ? pct(live.tp1_gap_pct) : "확인 못 함"} testid="val-to-tp1" />
           <Row k="1차 익절 방식" v={live?.tp1_mode ? TP1_MODE_LABEL[live.tp1_mode] ?? "알 수 없음" : "아직 정해지지 않음"} testid="val-tp1-mode" />
           {live?.trailing && (
@@ -616,6 +665,11 @@ export default function PlanDetailPage() {
           {p.state === "DRAFT" && (
             <button type="button" onClick={() => setDlg("approve")} disabled={locked} aria-disabled={locked} aria-label={isAdopt ? "보유 인수 승인" : "계획 승인"} data-testid="btn-approve" className={BTN_PRIMARY}>
               {isAdopt ? `${ADOPT_NAME} 승인` : "계획 승인"}
+            </button>
+          )}
+          {p.state === "DRAFT" && (
+            <button type="button" onClick={() => { setFixOpen(true); window.scrollTo?.({ top: 0, behavior: "smooth" }); }} aria-label="초안 값 고치기 (승인 단추 옆)" data-testid="btn-fix-near-approve" className={BTN_LINE}>
+              고치기
             </button>
           )}
           {p.state === "DRAFT" && locked && (

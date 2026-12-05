@@ -2,7 +2,7 @@
 
 /**
  * 모든 계획 화면 맨 위 한 줄 (1116-01 A · 사용자 11/20 결정)
- * 「주문 나감 / 안 나감(까닭)」 + 목록에서는 「승인 기다리는 초안 N건」. 상태를 못 읽으면 「확인 못 함」.
+ * 1205-02 · 「실행기 상태 (모든 계획 공통) · 주문 가능 / 불가(까닭)」(이 계획의 주문이 나갔다는 뜻이 아님) + 목록에서는 「값이 채워진 초안 N · 값 빠진 초안 M」. 상태를 못 읽으면 「확인 못 함」.
  * 상태 칩 7개(실거래 · 모의 · 비상 정지 · 실행기 응답 · 시세 연결 · 토스와 맞춘 시각 · 토스 연결)는 「자세히」 안에 둔다.
  */
 
@@ -10,7 +10,7 @@ import { usePathname } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { plansApi, heartbeatText, HEARTBEAT_STALE_SEC, WS_LABEL, errText, kst } from "@/lib/plans";
 import { Chip } from "@/components/plans/ui";
-import { KILL_NAME, KILL_TEXT, orderLine } from "@/components/plans/planView";
+import { KILL_NAME, KILL_TEXT, draftCounts, orderLine } from "@/components/plans/planView";
 
 export function usePlanStatus(enabled = true) {
   return useQuery({
@@ -33,7 +33,8 @@ export function ModeBand() {
 
   const ol = orderLine(data, !!error || !data);
   const tone = ol.state === "go" ? "border-primary/40 bg-primary/10 text-primary" : ol.state === "stop" ? "border-warn/40 bg-warn/5 text-warn" : "border-border bg-card text-muted-foreground";
-  const drafts = list.data ? `${list.data.plans.filter((p) => p.state === "DRAFT").length}건` : list.error ? "확인 못 함" : "읽는 중";
+  const dc = list.data ? draftCounts(list.data.plans) : null;
+  const drafts = dc ? `값이 채워진 초안 ${dc.filled}건 · 값 빠진 초안 ${dc.missing}건` : list.error ? "초안 수 확인 못 함" : "초안 수 읽는 중";
   const stale = !data || data.heartbeat_age_sec === null || data.heartbeat_age_sec > HEARTBEAT_STALE_SEC;
   const toss = list.data?.toss ?? data?.toss;
 
@@ -48,7 +49,7 @@ export function ModeBand() {
         <span data-testid="order-line-head" className="font-bold">{ol.head}</span>
         <span data-testid="order-line-reason">{ol.reasons.join(" · ")}{error ? ` · ${errText(error)}` : ""}</span>
         {ol.note && <span data-testid="order-line-note" className="text-muted-foreground">{ol.note}</span>}
-        {onList && <span data-testid="plans-draft-count" className="ml-auto tabular-nums text-foreground">승인 기다리는 초안 {drafts}</span>}
+        {onList && <span data-testid="plans-draft-count" className="ml-auto tabular-nums text-foreground">{drafts}</span>}
       </div>
       {data && (
         <details data-testid="plans-chips" className="text-sm">

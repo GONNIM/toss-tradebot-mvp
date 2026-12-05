@@ -12,9 +12,9 @@ import type { PlanRow } from "@/lib/plans";
 
 import { StockLabel } from "@/components/stock/StockLabel";
 import { useQuery } from "@tanstack/react-query";
-import { plansApi, MODE_LABEL, MODE_SHORT, STATE_FLOW, STATE_LABEL, TERMINAL_STATES, TP1_MODE_LABEL, errText, kst, num, shares, usd } from "@/lib/plans";
+import { plansApi, MODE_LABEL, MODE_SHORT, STATE_FLOW, STATE_LABEL, TERMINAL_STATES, TP1_MODE_LABEL, errText, isKrSymbol, kst, num, qtyText, usd } from "@/lib/plans";
 import { usePlanStatus } from "@/components/plans/ModeBand";
-import { ADOPT_NAME, PRICE_NOTE, ladderLine } from "@/components/plans/planView";
+import { ADOPT_NAME, PRICE_NOTE, SOURCE_CHIP, endedLine, ladderLine, missingValues } from "@/components/plans/planView";
 import { BTN_LINE, BTN_PRIMARY, CARD, Chip, Notice, StatCell, StatGrid } from "@/components/plans/ui";
 import { WhenChips } from "@/components/plans/WhenCard";
 import { whyBriefLine } from "@/components/plans/WhyCards";
@@ -120,7 +120,7 @@ function OpenGroups({ rows, openSyms, onToggle }: { rows: PlanRow[]; openSyms: R
                 className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-border bg-card px-4 py-2 text-left hover:bg-muted/50"
               >
                 <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="text-base font-bold"><StockLabel code={sym} name={g[0].name} market="US" link={false} /></span>
+                  <span className="text-base font-bold"><StockLabel code={sym} name={g[0].name} market={isKrSymbol(sym) ? "KR" : "US"} link={false} /></span>
                   <span className="text-sm tabular-nums text-muted-foreground">계획 {g.length}건</span>
                   <Chip tone={lead.state === "HALTED" ? "warn" : "on"}>{STATE_LABEL[lead.state] ?? "알 수 없는 단계"}</Chip>
                   <span className="text-xs text-muted-foreground">{modes.join(modeSep)}</span>
@@ -157,20 +157,26 @@ function PlanCard({ p }: { p: PlanRow }) {
   const stopVal = lad.text.replace(/^손절: 평균 매수가 기준 /, "").replace(/ \(기본 규칙\)$/, "");
   const qtyOk = num(qty) !== null && (num(qty) ?? 0) > 0;
   const terminal = TERMINAL_STATES.includes(p.state);
+  const noValue = p.state === "DRAFT" && missingValues(p).length > 0; // 1205-02 · 값 빠진 초안은 승인할 수 없다
   return (
     <li>
               <Link href={`/plans/${p.id}`} aria-label={`계획 ${p.id} ${p.symbol} 상세`} data-testid={`plan-row-${p.id}`} className={`${CARD} min-h-[44px] space-y-3`}>
                 <span className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
                   <span className="min-w-0 space-y-0.5">
-                    <span className="block text-lg font-bold" data-testid={`row-symbol-${p.id}`}><StockLabel code={p.symbol} name={p.name} market="US" link={false} /></span>
+                    <span className="block text-lg font-bold" data-testid={`row-symbol-${p.id}`}><StockLabel code={p.symbol} name={p.name} market={isKrSymbol(p.symbol) ? "KR" : "US"} link={false} /></span>
                     <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                       <span className="tabular-nums" title="만든 순서대로 붙는 계획 고유 번호이며 바뀌지 않습니다">계획 {p.id}</span>
                       <span>{MODE_LABEL[p.mode] ?? "알 수 없는 종류"}</span>
                       {adopt && <span>{ADOPT_NAME}</span>}
                     </span>
                   </span>
-                  <Chip tone={warn ? "warn" : terminal ? "plain" : "on"}>{STATE_LABEL[p.state] ?? "알 수 없는 단계"}</Chip>
+                  <span className="flex flex-wrap items-center justify-end gap-1.5">
+                    <Chip testid={`chip-source-${p.id}`}>{SOURCE_CHIP[p.source] ?? "직접 만듦"}</Chip>
+                    {noValue && <Chip tone="warn" testid={`chip-missing-${p.id}`}>값 빠짐</Chip>}
+                    <Chip tone={warn ? "warn" : terminal ? "plain" : "on"}>{STATE_LABEL[p.state] ?? "알 수 없는 단계"}</Chip>
+                  </span>
                 </span>
+                {terminal && <span className="block text-sm text-muted-foreground" data-testid={`row-ended-${p.id}`}>{endedLine(p, kst)}</span>}
                 {!terminal && <WhenChips when={p.when} id={p.id} />}
                 <StatGrid>
                   <StatCell
@@ -180,7 +186,7 @@ function PlanCard({ p }: { p: PlanRow }) {
                   />
                   <StatCell label="팔 값" testid={`row-sell-${p.id}`} lines={[{ k: "1차 익절 감시가", v: usd(p.params.tp1_watch) }, { k: "1차 익절 주문가", v: usd(p.params.tp1_order) }]} />
                   <StatCell label="손절" testid={`row-stop-${p.id}`} lines={[{ v: stopVal }]} note={<span className="break-keep">{lad.isDefault ? "평균 매수가 기준 · 기본 규칙" : "평균 매수가 기준"}</span>} />
-                  <StatCell label="수량" testid={`row-qty-${p.id}`} lines={[{ v: qtyOk ? shares(qty) : "0주" }]} note={qtyOk ? undefined : "빠진 값이 있을 수 있음"} />
+                  <StatCell label="수량" testid={`row-qty-${p.id}`} lines={[{ v: qtyText(qty) }]} note={qtyOk || terminal ? undefined : "값이 빠져 있습니다"} />
                 </StatGrid>
                 {whyBriefLine(p.why) && (
                   <span className="block text-sm text-muted-foreground tabular-nums" data-testid={`row-why-${p.id}`}>{whyBriefLine(p.why)}</span>

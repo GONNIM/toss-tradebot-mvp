@@ -211,6 +211,23 @@ async def _get_plan(s, plan_id: int) -> Plan:
 
 # ─── 조회 (관리자 · 쿠키 또는 헤더) ───────────────────────────────
 
+async def _ended_of(s, p: Plan) -> Optional[dict]:
+    """1205-02 · 끝난 계획(CLOSED · CANCELLED)의 끝난 까닭 · 시각 (응답 전용 · 마지막 「단계 바뀜」 기록에서 읽는다). 못 읽으면 None."""
+    if p.state not in state.TERMINAL:
+        return None
+    ev = await s.scalar(select(PlanEvent).where(PlanEvent.plan_id == p.id, PlanEvent.kind == "state")
+                        .order_by(PlanEvent.id.desc()).limit(1))
+    if ev is None:
+        return None
+    reason = None
+    try:
+        j = json.loads(ev.detail or "{}")
+        reason = j.get("reason") if isinstance(j, dict) else None
+    except ValueError:
+        pass
+    return {"reason": reason, "at": ev.ts.isoformat() if ev.ts else None}
+
+
 async def _toss_state(s) -> dict:
     """화면 띠용 「토스 API 연결 · 마지막 성공 시각」 (실행기가 남긴 값 · 화면 서버는 토스를 부르지 않는다)."""
     row = await s.get(PlanExecutorHeartbeat, 1)
@@ -242,7 +259,8 @@ async def list_plans(_: str = Depends(require_sniper_token)) -> dict:
                 PlanLeg.plan_id == p.id, PlanLeg.status == "WATCHING", PlanLeg.kind == "cond"))
             rt = runtime_of(p)
             out.append({**_plan_json(p), "live_cond_count": int(n or 0), "tp1_mode": await _tp1_mode(s, p),
-                        "price": rt.get("price"), "price_at": rt.get("price_at"), "why": _why_brief(wsrc, p)})
+                        "price": rt.get("price"), "price_at": rt.get("price_at"), "why": _why_brief(wsrc, p),
+                        "ended": await _ended_of(s, p)})
         return {"plans": out, "toss": await _toss_state(s)}
 
 
@@ -355,6 +373,8 @@ async def create_plan(body: PlanCreate, src: str = Depends(require_plan_write)) 
             return {"plan": _plan_json(p)}
     except state.TransitionError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
+    except ValueError as exc:       # 메모 200자 초과 등
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 class PlanEdit(BaseModel):
@@ -379,6 +399,30 @@ async def edit_plan(plan_id: int, body: PlanEdit, src: str = Depends(require_pla
         return await _retry_stale(_do)
     except state.TransitionError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
+
+
+class NoteEdit(BaseModel):
+    note: Optional[str] = None
+
+
+@router.patch("/{plan_id:int}/note")
+async def edit_note(plan_id: int, body: NoteEdit, src: str = Depends(require_plan_write)) -> dict:
+    """1205-02 · 메모(이 계획을 만드는 까닭)만 고친다 · 초안 고치기와 같은 인증 · 끝난 계획은 409 · 200자 초과는 400.
+    판 번호(revision) · 내용 확인값(content_hash)은 바뀌지 않는다."""
+    eng = _engine()
+
+    async def _do():
+        async with get_session() as s:
+            p = await _get_plan(s, plan_id)
+            await eng.update_note(s, p, body.note)
+            return {"plan": _plan_json(p)}
+
+    try:
+        return await _retry_stale(_do)
+    except state.TransitionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 async def _queue(s, plan: Plan, action: str, who: str) -> PlanRequest:
