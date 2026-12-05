@@ -63,6 +63,12 @@ export function whyBriefLine(w: WhyBrief | null | undefined): string | null {
   return `오른 까닭: ${parts.join(" · ")}`;
 }
 
+/** 1205-02b · 직접 만든 계획의 목록 한 줄 = 메모 첫 줄 (없으면 「직접 만든 계획 · 메모 없음」) · 바이오 레이더 줄은 자동 초안 몫 */
+export function noteBriefLine(plan: Plan): string {
+  const first = (typeof plan.params.note === "string" ? plan.params.note : "").split("\n").map((x) => x.trim()).find((x) => x) ?? "";
+  return first ? `까닭 메모: ${first}` : "직접 만든 계획 · 메모 없음";
+}
+
 /** 초안 만든 날 · 한국 시각 MM/DD (계획 응답의 created_at · 없으면 빈 문자열) */
 export function createdMd(iso: string | null | undefined): string {
   const d = parseServerIso(iso);
@@ -308,13 +314,15 @@ export function PriceCard({ plan }: { plan: Plan }) {
           note={pl.stopPct !== null ? stopNote(pl) : undefined}
         />
       </div>
-      <p className="text-xs text-muted-foreground">종가 · 52주 · 시가총액 · 공매도 비율은 야후 자료라 로그인한 관리자 화면에만 보입니다.</p>
+      <p className="text-xs text-muted-foreground" data-testid="price-source-note">{PRICE_SOURCE_NOTE}</p>
     </section>
   );
 }
 
 // ───────── 1205-02 · 바이오 자료가 없는 계획 ─────────
 
+/** 1205-02b · 계획 화면은 관리자 로그인 화면이라 「로그인한 관리자 화면에만」 말을 되풀이하지 않는다 (야후 자료는 로그인 API 로만 읽는 규칙은 그대로) */
+export const PRICE_SOURCE_NOTE = "이 사이트가 저장한 야후 자료입니다. 이 종목에 52주 · 시가총액 · 공매도 비율 자료가 없으면 그 칸은 비어 있습니다.";
 export const GENERAL_WHY_TITLE = "이 계획을 만드는 까닭";
 export const GENERAL_RISK_NOTE = "위험 확인은 바이오 종목 전용 확인(계속기업 · 증자 · 임상 · 8-K)이라 이 계획에는 해당 없습니다.";
 
@@ -422,13 +430,14 @@ export function GeneralPriceCard({ plan }: { plan: Plan }) {
           name={plan.name ?? undefined}
           endpoint={`/api/v1/stock/${encodeURIComponent(plan.symbol)}/quote`}
           errorText={{ 401: "다시 로그인하면 보입니다", 404: "이 사이트 저장 목록에 없는 종목이어서 가격 자료를 모으지 않습니다" }}
+          hideLiveNote
         />
       )}
       <div className="grid grid-cols-2 gap-2" data-testid="price-lines">
         <MiniCell label="매수 감시가" value={pl.buy !== null ? pl.buy.toFixed(2) : "—"} note="계획 값" />
         <MiniCell label="손절 첫 값" value={pl.stop !== null ? pl.stop.toFixed(2) : "—"} note={pl.stopPct !== null ? stopNote(pl) : undefined} />
       </div>
-      <p className="text-xs text-muted-foreground">종가 · 52주 · 시가총액 · 공매도 비율은 야후 자료라 로그인한 관리자 화면에만 보입니다.</p>
+      <p className="text-xs text-muted-foreground" data-testid="price-source-note">{PRICE_SOURCE_NOTE}</p>
     </section>
   );
 }

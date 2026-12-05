@@ -87,7 +87,7 @@ def test_s5_detail_actions_and_cards_not_gated_by_bio():
 
 def test_s6_yahoo_price_stays_login_only_and_wording():
     w = _src("components/plans/WhyCards.tsx")
-    assert w.count("야후 자료라 로그인한 관리자 화면에만 보입니다") == 2
+    assert "야후 자료라 로그인한 관리자 화면에만" not in w and w.count("{PRICE_SOURCE_NOTE}") == 2     # 1205-02b · 로그인한 관리자에게 되풀이하지 않는다
     assert "/api/v1/stock/${encodeURIComponent(plan.symbol)}/quote" in w and "다시 로그인하면 보입니다" in w
     assert "선 이름은 그림 아래 범례에 있습니다" not in w
     assert "!!plan.approved_at" in w and "ASOF_NOTE" in w                         # 「승인한 날의 값」은 승인한 계획만
@@ -138,7 +138,7 @@ def test_s10_no_signal_words_or_commands_in_new_text():
 
 def test_s11_versions():
     assert 'version="0.3.98"' in (ROOT / "backend/api/main.py").read_text(encoding="utf-8")
-    assert '"version": "0.3.84"' in _src("package.json")
+    assert '"version": "0.3.85"' in _src("package.json")
 
 
 def test_s12_window_close_warning_only_before_buy_and_fix_sends_close():
@@ -157,3 +157,31 @@ def test_s13_close_later_than_window_checked_and_warned():
     v = _src("components/plans/planView.ts")
     assert "closeAfterWindow" in v and "진입 창 끝보다 늦" in v
     assert "closeAfterWindow(p.params.entry_close_at, values.entry_window_end)" in _src("app/plans/[id]/page.tsx")
+
+
+def test_s14_followup_1205_02b():
+    d = _src("app/plans/[id]/page.tsx")
+    # 1 · 고치기 단추는 열린 칸으로 스크롤 · 포커스 (맨 위로 보내지 않음)
+    assert "scrollIntoView" in d and ".focus?.(" in d and "window.scrollTo" not in d and "ref={fixRef}" in d and "setFixTick" in d
+    # 2 · 새 계획 화면은 필수 칸 문구 하나 · 「비워 두면」 문장 없음 / 고치기 칸은 「비어 있으면」 경고
+    n = _src("app/plans/new/page.tsx")
+    assert "필수 칸입니다" in n and "비워 두면 매수 주문이 7일" not in n
+    assert "이 칸이 비어 있으면 매수 주문이 7일 뒤 만료" in d
+    # 3 · 직접 만든 계획의 목록 한 줄은 메모 첫 줄
+    pg = _src("app/plans/page.tsx")
+    assert 'p.source === "manual" ?' in pg and "noteBriefLine(p)" in pg
+    assert "직접 만든 계획 · 메모 없음" in _src("components/plans/WhyCards.tsx")
+    # 4 · 접힌 종목 줄에도 칩
+    assert "group-source-" in pg and "group-missing-" in pg
+    # 5 · 계획 화면 가격 칸은 이미 로그인한 관리자에게 안내를 되풀이하지 않는다 (API 는 그대로 로그인 전용)
+    w = _src("components/plans/WhyCards.tsx")
+    assert "hideLiveNote" in w and "hideLiveNote" in _src("components/biotech/QuotePanel.tsx")
+    assert "/api/v1/stock/${encodeURIComponent(plan.symbol)}/quote" in w
+    # 6 · 분석가 의견은 화면에 보이는 값만 설명
+    c = _src("lib/candidate-labels.ts")
+    assert 'sig.summary.includes("15원칙 점수")' in c and 'sig.summary.includes("신뢰도")' in c
+    # 7 · 초안의 현재가
+    assert "승인 전이라 실행기가 아직 시세를 읽지 않습니다" in d
+    # 8 · 손절 표기 한 가지
+    v = _src("components/plans/planView.ts")
+    assert "−3% · −5% · −7% (기본 규칙)" in v and "−3 · −5 · −7%" not in v

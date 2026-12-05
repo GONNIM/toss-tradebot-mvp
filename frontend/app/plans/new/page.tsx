@@ -98,7 +98,7 @@ function NewPlanForm() {
     if (note.trim().length > NOTE_MAX) p.push(`메모는 ${NOTE_MAX}자까지 쓸 수 있습니다.`);
     if (kr) return p; // 국내 종목은 메모만 (가격 칸 없음)
     if (windowEnd && close && close > windowEnd) p.push("매수 마감이 진입 창 끝보다 늦음 · 매수 마감을 같거나 이르게 넣어 주십시오.");
-    if (!windowEnd) p.push("진입 창 끝을 넣어 주십시오. 비워 두면 매수 주문이 7일 뒤 만료되고 계획이 매수 대기로 남습니다.");
+    if (!windowEnd) p.push("진입 창 끝을 넣어 주십시오. 이 칸은 필수입니다.");
     if (b !== null && b <= 0) p.push("예산(달러)은 0 보다 커야 합니다.");
     if (o === null || o <= 0) p.push("매수 주문가는 0 보다 커야 합니다.");
     if (w === null || w <= 0) p.push("매수 감시가는 0 보다 커야 합니다.");
@@ -222,7 +222,7 @@ function NewPlanForm() {
             </Field>
           </div>
           <section aria-label="진입 창 끝" data-testid="new-window-end" className="space-y-2 rounded-lg border border-border bg-card px-3 py-2">
-            <Field label="진입 창 끝 (한국 시각 · 꼭 넣어 주십시오)" hint="아래 매수 마감을 따로 넣지 않으면 매수 마감도 이 시각으로 함께 저장됩니다. 그 시각이 지나면 실행기가 아직 안 산 매수 주문을 취소합니다. 비워 두면 매수 주문이 7일 뒤 만료되고 계획이 매수 대기로 남습니다.">
+            <Field label="진입 창 끝 (한국 시각 · 꼭 넣어 주십시오)" hint="필수 칸입니다. 아래 매수 마감을 따로 넣지 않으면 매수 마감도 이 시각으로 함께 저장됩니다. 그 시각이 지나면 실행기가 아직 안 산 매수 주문을 취소합니다.">
               <input type="datetime-local" value={windowEnd} onChange={(e) => setWindowEnd(e.target.value)} aria-label="진입 창 끝" data-testid="in-window-end" className={INPUT} />
             </Field>
             <button type="button" onClick={() => setWindowEnd(sevenDaysLaterKst())} aria-label="진입 창 끝을 7일 뒤로 넣기" data-testid="btn-window-7d" className={BTN_LINE}>
