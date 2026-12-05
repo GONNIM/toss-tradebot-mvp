@@ -47,10 +47,8 @@ multidict==6.7.1
 multipledispatch==1.0.0
 multitasking==0.0.13
 narwhals==2.22.1
-numpy==2.5.0
 openai==2.52.0
 packaging==26.2
-pandas==2.3.3
 pandas-datareader==0.11.0
 pdfminer.six==20260107
 pdfplumber==0.11.10
@@ -70,7 +68,6 @@ pydantic_core==2.46.4
 pyee==13.0.1
 Pygments==2.20.0
 PyJWT==2.13.0
-pykrx==1.2.8
 PyMuPDF==1.27.2.3
 pyparsing==3.3.2
 pypdfium2==5.10.1

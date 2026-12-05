@@ -28,7 +28,7 @@ jobs:
             backend/pyproject.toml
             backend/constraints-ci.txt
       - name: Install backend (dev extras)
-        # constraints-ci.txt: 로컬 시험 venv 의 판을 그대로 고정한다 (pyproject 는 >= 라 CI 가 최신판을 받아 SQLAlchemy 메모리 DB 주소 · sentry 옵션이 달라져 6건 실패했음 · 12/05).
+        # constraints-ci.txt: 로컬 시험 venv 의 판을 고정한다 (pyproject 범위와 부딪히는 pandas · numpy · pykrx 는 빼서 pyproject 가 정하게 둠) (pyproject 는 >= 라 CI 가 최신판을 받아 SQLAlchemy 메모리 DB 주소 · sentry 옵션이 달라져 6건 실패했음 · 12/05).
         # 서버 pip 설치에는 쓰지 않는다 (운영 판은 이 PR 이 바꾸지 않음). greenlet 은 pyproject 에 빠져 있어 여기서 더한다.
         run: pip install -e "backend[dev]" greenlet -c backend/constraints-ci.txt -q
       - name: pytest (backend 폴더에서)
