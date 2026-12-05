@@ -63,6 +63,9 @@ next-env.d.ts
 !scripts/**/*.sh
 # biotech 이름공간 shell 스크립트 추적 (WP48v3 daily cron 파이프)
 !backend/scripts/biotech_*.sh
+# 1205-01 · 배포 셸 함수와 그 시험은 추적
+!deploy/lib/*.sh
+!deploy/tests/*.sh
 
 # 백업 디렉토리
 .backup/

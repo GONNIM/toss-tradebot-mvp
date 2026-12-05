@@ -19,6 +19,21 @@ on:
       - 'LICENSE'
       - '.gitignore'
   workflow_dispatch:
+    inputs:
+      force:
+        description: '배포 보류 검사를 무시하고 진행 (주문 중이어도 · 휴장일 불필요 보류를 풀 때)'
+        type: boolean
+        default: false
+      force_build:
+        description: '화면 빌드와 pip 설치를 바뀐 것과 상관없이 강제로 함'
+        type: boolean
+        default: false
+
+# 1205-01 · 배포끼리 겹치지 않게 줄을 세운다. 돌고 있는 배포는 끝까지 가고, 기다리는 것은 1개만 남는다
+# (서버 스크립트가 늘 origin/main 최신으로 맞추므로 마지막 것이 앞의 것까지 담는다).
+concurrency:
+  group: deploy-optimus8
+  cancel-in-progress: false
 
 jobs:
   validate:
@@ -79,6 +94,7 @@ jobs:
   deploy:
     needs: [validate, serenity_hunter_step_gate]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     if: github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v4
@@ -94,6 +110,53 @@ jobs:
         run: |
           mkdir -p ~/.ssh
           ssh-keyscan -H ${{ secrets.OPTIMUS8_HOST }} >> ~/.ssh/known_hosts 2>/dev/null
+
+      # ────────────────────────────────────────────────────────────
+      # 1205-01 · 배포 보류 검사 — .env 교체보다 앞 · 서버를 바꾸지 않음 (git fetch · git show 만)
+      # 보류: 실전·시험 계획에 진입 대기(APPROVED·ENTRY_ARMED·ENTRY_RETRY)가 있고 미국 평일 04:00~20:00 ET ·
+      #       crontab 스크립트 실행 중 · DB 읽기 실패. 풀기: workflow_dispatch 의 force=true.
+      # ────────────────────────────────────────────────────────────
+      - name: 배포 보류 검사 (서버를 바꾸지 않음)
+        id: guard
+        if: github.event.inputs.force != 'true'
+        run: |
+          set +e
+          OUT=$(ssh -o ServerAliveInterval=30 ${{ secrets.OPTIMUS8_USER }}@${{ secrets.OPTIMUS8_HOST }} 'cd /root/toss-tradebot-mvp && git fetch --quiet origin main && git show origin/main:backend/scripts/deploy_guard.py | backend/.venv/bin/python -' 2>&1)
+          RC=$?
+          echo "$OUT"
+          if [ "$RC" = "0" ]; then
+            echo "hold=false" >> "$GITHUB_OUTPUT"
+            echo "✓ 배포 보류 사유 없음"
+          else
+            echo "hold=true" >> "$GITHUB_OUTPUT"
+            echo "::error::배포 보류 (종료 코드 $RC) — 서버는 아무것도 바꾸지 않았습니다. 위 까닭을 확인하고, 끝난 뒤 수동 실행하거나 force=true 로 실행하십시오."
+          fi
+
+      - name: 텔레그램 warning 1회 (배포 보류)
+        if: steps.guard.outputs.hold == 'true' && hashFiles('backend/.env.sops.yaml') != ''
+        continue-on-error: true
+        run: |
+          set -e
+          sudo curl -sSfL "https://github.com/getsops/sops/releases/download/v3.13.2/sops-v3.13.2.linux.amd64" -o /usr/local/bin/sops
+          sudo chmod +x /usr/local/bin/sops
+          mkdir -p ~/.config/sops/age
+          printf '%s\n' "${{ secrets.SOPS_AGE_KEY }}" > ~/.config/sops/age/keys.txt
+          chmod 600 ~/.config/sops/age/keys.txt
+          TG_TOKEN=$(sops -d --extract '["TELEGRAM_BOT_TOKEN"]' backend/.env.sops.yaml)
+          TG_CHAT=$(sops -d --extract '["TELEGRAM_CHAT_ID"]' backend/.env.sops.yaml)
+          echo "::add-mask::$TG_TOKEN"
+          echo "::add-mask::$TG_CHAT"
+          rm -f ~/.config/sops/age/keys.txt
+          text="⚠️ 배포 보류 · 커밋 ${GITHUB_SHA:0:7} · 서버는 바꾸지 않음 · 주문 대기 · 정해진 작업 실행 중 · 읽기 실패 가운데 하나 (까닭은 실행 로그) · 끝난 뒤 deploy.yml 수동 실행 (급하면 force=true)"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TG_CHAT}" --data-urlencode "text=${text}")
+          echo "텔레그램 응답 HTTP $code"
+
+      - name: 배포 보류로 중단
+        if: steps.guard.outputs.hold == 'true'
+        run: |
+          echo "배포를 보류하고 이 실행을 실패로 끝냅니다 (서버 변경 없음)."
+          exit 1
 
       # ────────────────────────────────────────────────────────────
       # backend/.env sync — SOPS 우선, 미셋업 시 legacy inject fallback
@@ -175,9 +238,18 @@ jobs:
           EOF
 
       - name: Deploy to optimus8
+        id: deploy
+        shell: bash
+        timeout-minutes: 20
+        env:
+          FORCE_BUILD: ${{ github.event.inputs.force_build }}
         run: |
-          ssh ${{ secrets.OPTIMUS8_USER }}@${{ secrets.OPTIMUS8_HOST }} 'bash -s' << 'EOF'
+          # 1205-01 · 출력을 파일에도 남겨 서버가 알려 준 배포 SHA(DEPLOYED_SHA=)를 뽑는다 (shell: bash 는 pipefail 포함).
+          # 재시작이 돌던 잡을 최대 300초 기다릴 수 있어 ssh 연결을 살려 둔다 (ServerAlive).
+          FB=false; [ "$FORCE_BUILD" = "true" ] && FB=true
+          ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 ${{ secrets.OPTIMUS8_USER }}@${{ secrets.OPTIMUS8_HOST }} "bash -s -- $FB" << 'EOF' | tee /tmp/deploy.out
           set -e
+          FORCE_BUILD="${1:-false}"
           cd /root/toss-tradebot-mvp
           echo "[1/7] sync to origin/main"
           # ── origin/main single source of truth. npm install 이 lockfile 재생성해도 매번 안전.
@@ -192,11 +264,21 @@ jobs:
             echo "⚠️  submodule 갱신 실패 · Serenity Integration 기능 제한 가능성"
           }
           AFTER=$(git rev-parse --short HEAD)
+          FULL_SHA=$(git rev-parse HEAD)
           echo "  $BEFORE → $AFTER"
+          # 1205-01 · 바뀐 것만 하기 (표시 파일 방식 · deploy/lib/deploy_marks.sh)
+          . deploy/lib/deploy_marks.sh
+          mkdir -p var/deploy
 
-          echo "[2/7] backend deps"
+          echo "[2/7] backend deps (pyproject 가 바뀌었을 때만)"
           cd backend
-          .venv/bin/pip install -e ".[dev]" -q
+          if (cd .. && pip_needs_install var/deploy/pip_sha "$FULL_SHA" "$FORCE_BUILD"); then
+            .venv/bin/pip install -e ".[dev]" -q
+            (cd .. && write_mark var/deploy/pip_sha "$FULL_SHA")
+            echo "  pip 설치함"
+          else
+            echo "  pyproject.toml 안 바뀜 · pip 설치 건너뜀"
+          fi
 
           echo "[2.5/7] backend import smoke (WP69-2b · 앱 전체 import 검증 · 실패 시 배포 중단)"
           # backend/api/main 이 clean venv 로 정상 import 되는지 확인 · 의존성 누락 조기 감지.
@@ -228,10 +310,19 @@ jobs:
             exit 1
           fi
 
-          echo "[4/7] frontend build"
+          echo "[4/7] frontend build (frontend/ 가 바뀌었을 때만)"
           cd ../frontend
-          npm install --legacy-peer-deps --silent
-          npm run build
+          if (cd .. && frontend_needs_build var/deploy/frontend_sha frontend/.next/BUILD_ID "$FULL_SHA" "$FORCE_BUILD"); then
+            # 빌드가 중간에 죽어도 다음 배포가 건너뛰지 않게 표시를 먼저 지우고, 성공한 뒤에만 쓴다.
+            (cd .. && clear_mark var/deploy/frontend_sha)
+            npm install --legacy-peer-deps --silent
+            # 형식 검사(tsc · eslint)는 커밋 hook · PR 검사(ci.yml)가 하므로 운영 빌드에서는 건너뜀 (next.config.mjs)
+            SKIP_BUILD_CHECKS=1 npm run build
+            (cd .. && write_mark var/deploy/frontend_sha "$FULL_SHA")
+            echo "  화면 빌드함"
+          else
+            echo "  frontend/ 안 바뀜 · 화면 빌드 건너뜀"
+          fi
 
           echo "[5/7] git_sha env inject (재현성 · PowderKegRun.git_sha)"
           # SOPS sync 이후에 append. 다음 배포 때 SOPS mv 로 .env 재생성 시 다시 append 되어 idempotent.
@@ -267,27 +358,45 @@ jobs:
           fi
           echo "  logrotate 설정 설치 · 문법 통과"
 
-          echo "[6/7] systemd restart"
+          echo "[5.7/7] systemd 멈춤 한도 drop-in (1205-01 · deploy/systemd/*.service.d/10-stop.conf · 원래 unit 파일은 건드리지 않음)"
+          echo "  전:"; systemctl show -p TimeoutStopUSec,KillMode tradebot-cron tradebot-api | sed 's/^/    /'
+          for U in tradebot-cron tradebot-api; do
+            install -d -m 755 "/etc/systemd/system/$U.service.d"
+            install -m 644 -o root -g root "deploy/systemd/$U.service.d/10-stop.conf" "/etc/systemd/system/$U.service.d/10-stop.conf"
+          done
+          systemctl daemon-reload
+          echo "  후:"; systemctl show -p TimeoutStopUSec,KillMode tradebot-cron tradebot-api | sed 's/^/    /'
+
+          echo "[6/7] systemd restart (cron 은 돌던 잡을 최대 240초 기다린 뒤 멈춤)"
           systemctl restart tradebot-api tradebot-cron
 
           echo "[7/7] pm2 reload"
           pm2 reload tradebot-web
 
+          echo "DEPLOYED_SHA=$AFTER"
           echo "✅ deploy complete"
           EOF
+          SHA=$(grep -o 'DEPLOYED_SHA=[0-9a-f]\{7,40\}' /tmp/deploy.out | tail -1 | cut -d= -f2)
+          if [ -z "$SHA" ]; then echo "::error::서버가 배포 SHA 를 알려 주지 않았습니다"; exit 1; fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 
       - name: Verify deployment
+        shell: bash
+        env:
+          WANT_SHA: ${{ steps.deploy.outputs.sha }}
         run: |
-          # backend systemctl restart 후 uvicorn startup 완료까지 대기.
-          # 5s 는 부족 (application startup 중 502) → 20s + 재시도.
-          sleep 20
-          for i in 1 2 3; do
-            if curl -sSf https://${{ secrets.OPTIMUS8_HOST }}/health; then
-              echo "✓ health OK"
+          # 1205-01 · 고정 20초 대신 5초마다 최대 120초 · /health 의 git_sha 가 서버가 알려 준 배포 SHA 와 같을 때까지.
+          # (uvicorn 시작 중 502 · 재시작 직전 옛 판이 답하는 경우를 함께 거른다)
+          for i in $(seq 1 24); do
+            BODY=$(curl -sS -m 8 https://${{ secrets.OPTIMUS8_HOST }}/health 2>/dev/null || true)
+            GOT=$(echo "$BODY" | jq -r '.git_sha // empty' 2>/dev/null || true)
+            echo "[$i/24] health git_sha=${GOT:-없음} (기대 $WANT_SHA)"
+            if [ -n "$GOT" ] && [ "$GOT" = "$WANT_SHA" ]; then
+              echo "$BODY" | jq -c '{status, version, git_sha}'
+              echo "✓ health OK · 판 번호 일치"
               exit 0
             fi
-            echo "retry $i/3 in 10s..."
-            sleep 10
+            sleep 5
           done
-          echo "✗ health check failed after 3 retries"
+          echo "✗ 120초 안에 /health 가 새 판($WANT_SHA)으로 답하지 않음"
           exit 1

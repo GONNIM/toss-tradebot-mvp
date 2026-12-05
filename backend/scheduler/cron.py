@@ -1110,8 +1110,54 @@ def register_plan_jobs(scheduler) -> None:
                       coalesce=True, misfire_grace_time=GRACE_DEFAULT)
 
 
+# 1205-01 · 종료 순서 · 배포 재시작이 돌던 잡을 끊지 않게 한다 (교훈 #31).
+# 새 잡 멈춤(pause) → 돌던 잡을 한도 안에서 기다림 → 계획 실행기 멈춤 → 스케줄러 종료.
+# APScheduler 3.11 AsyncIOExecutor.shutdown 은 wait 를 무시하고 돌던 잡을 취소하므로 직접 기다린다.
+# systemd TimeoutStopSec=300 (deploy/systemd) 보다 짧아야 한다: 기다림 240초 + 실행기 한 바퀴(5초) + 여유.
+DRAIN_TIMEOUT_SEC = 240
+
+
+class RunningJobs:
+    """APScheduler 이벤트로 지금 돌고 있는 잡 수를 센다 (executor 내부 집합을 건드리지 않음)."""
+
+    def __init__(self, scheduler):
+        from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_EXECUTED, EVENT_JOB_MISSED, EVENT_JOB_SUBMITTED
+
+        self.count = 0
+        scheduler.add_listener(self._on_submit, EVENT_JOB_SUBMITTED)
+        # Fable 2차 막음 A · 늦어서 놓친 실행 시각은 실행기 안에서 MISSED 만 낸다 → 그때도 줄인다
+        scheduler.add_listener(self._on_done, EVENT_JOB_EXECUTED | EVENT_JOB_ERROR | EVENT_JOB_MISSED)
+
+    def _on_submit(self, event):
+        # 한 번 넘길 때 실행 시각이 여럿이면 끝 · 오류 · 놓침 이벤트가 시각마다 하나씩 나온다
+        self.count += max(1, len(getattr(event, "scheduled_run_times", None) or ()))
+
+    def _on_done(self, _event):
+        self.count = max(0, self.count - 1)
+
+    async def wait_idle(self, timeout: float, poll: float = 0.5) -> bool:
+        """돌던 잡이 모두 끝나면 True · 한도를 넘기면 False."""
+        deadline = asyncio.get_event_loop().time() + timeout
+        while self.count > 0:
+            if asyncio.get_event_loop().time() >= deadline:
+                return False
+            await asyncio.sleep(poll)
+        return True
+
+
+async def graceful_shutdown(scheduler, running, stop_executor, drain_timeout: float = DRAIN_TIMEOUT_SEC, poll: float = 0.5):
+    scheduler.pause()
+    logger.info("[cron] 새 잡 멈춤 · 돌던 잡 %s개를 최대 %s초 기다림", running.count, drain_timeout)
+    idle = await running.wait_idle(drain_timeout, poll=poll)
+    if not idle:
+        logger.warning("[cron] 돌던 잡 %s개가 %s초 안에 끝나지 않아 끊고 종료", running.count, drain_timeout)
+    await stop_executor()
+    scheduler.shutdown(wait=True)
+
+
 async def main_daemon():
     scheduler = build_scheduler()
+    _running = RunningJobs(scheduler)
     scheduler.start()
     # 1116-01 · 계획 실행기 · TOSS_TOKEN_ISSUE=1 일 때만 시작 (아니면 로그 1줄) · 잠금 파일로 하나만
     from backend.execution.plan.runner import start_executor
@@ -1134,14 +1180,17 @@ async def main_daemon():
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, _shutdown)
     await stop.wait()
-    _plan_stop.set()
-    if _plan_task is not None:
-        await asyncio.gather(_plan_task, return_exceptions=True)
-    _etf_task.cancel()      # 시작 채움이 아직 돌고 있으면 멈춘다 (표는 한 번에 쓰므로 반쯤 쓰인 채 남지 않음)
-    await asyncio.gather(_etf_task, return_exceptions=True)
-    _company_task.cancel()
-    await asyncio.gather(_company_task, return_exceptions=True)
-    scheduler.shutdown(wait=True)
+
+    async def _stop_executor():
+        _plan_stop.set()
+        if _plan_task is not None:
+            await asyncio.gather(_plan_task, return_exceptions=True)
+        _etf_task.cancel()      # 시작 채움이 아직 돌고 있으면 멈춘다 (표는 한 번에 쓰므로 반쯤 쓰인 채 남지 않음)
+        await asyncio.gather(_etf_task, return_exceptions=True)
+        _company_task.cancel()
+        await asyncio.gather(_company_task, return_exceptions=True)
+
+    await graceful_shutdown(scheduler, _running, _stop_executor)
     logger.info("[cron] Shutdown complete")
 
 

@@ -288,7 +288,7 @@ async def test_daily_lock_blocks_codes_but_stop_and_off_still_work(api):
 async def test_screen_server_never_calls_toss_and_health_exposes_only_a_number(api):
     r = await api.get("/health")
     body = r.json()
-    assert set(body) == {"status", "service", "plan_executor_heartbeat_age_sec"}
+    assert set(body) == {"status", "service", "git_sha", "version", "plan_executor_heartbeat_age_sec"}  # 1205-01 · 판 번호 둘 더함
     assert body["plan_executor_heartbeat_age_sec"] is None or isinstance(body["plan_executor_heartbeat_age_sec"], int)
     from backend.api.routes.plans import _NoBroker
     import asyncio
