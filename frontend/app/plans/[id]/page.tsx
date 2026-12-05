@@ -244,6 +244,7 @@ export default function PlanDetailPage() {
   // C · 초안 고치기 입력 (빠진 값을 채운다)
   const [fixOpen, setFixOpen] = useState(false);
   const [fx, setFx] = useState({ budget: "", watch: "", order: "", qty: "", avg: "", win: "" });
+  const [winInit, setWinInit] = useState(""); // 고치기를 열 때 진입 창 끝 칸에 채운 값 (바뀌었을 때만 시각 값을 보낸다)
 
   // 승인 대화상자 입력
   const [tickerIn, setTickerIn] = useState("");
@@ -271,6 +272,7 @@ export default function PlanDetailPage() {
       const pos = (v: unknown) => { const n = num(v); return n !== null && n > 0 ? String(n) : ""; };
       const a = p.params.adopt;
       setFx({ budget: pos(p.params.budget_usd), watch: pos(p.params.buy_watch), order: pos(p.params.buy_order), qty: pos(a?.qty ?? p.params.qty ?? p.qty), avg: pos(a?.avg_price ?? p.avg_price), win: toKstInput(p.params.entry_window_end) });
+      setWinInit(toKstInput(p.params.entry_window_end));
     }
     // 처음 열 때만 채운다 (입력 중에 서버 값이 새로 와도 덮어쓰지 않는다)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -385,7 +387,7 @@ export default function PlanDetailPage() {
       put("buy_watch", fx.watch, "매수 감시가");
       put("buy_order", fx.order, "매수 주문가");
       put("qty", fx.qty, "수량", true);
-      if (fx.win && !isKrSymbol(p.symbol)) {
+      if (fx.win && fx.win !== winInit && !isKrSymbol(p.symbol)) {
         values.entry_window_end = `${fx.win}:00+09:00`;
         // 실행기는 「매수 대기」에서 매수 마감 시각만 보고 매수를 취소한다 · 비어 있거나 새 진입 창 끝보다 늦으면 같은 시각을 함께 보낸다(더 이르면 그대로)
         if (!p.params.entry_close_at || closeAfterWindow(p.params.entry_close_at, values.entry_window_end)) values.entry_close_at = `${fx.win}:00+09:00`;

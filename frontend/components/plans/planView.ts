@@ -1,6 +1,8 @@
 // 1116-01 계획 화면 쉽게 만들기 · 화면 공용 규칙 (서버 값을 그대로 읽어 글로 바꾼다. 새로 계산해 서버로 보내는 값은 없다.)
 import { HEARTBEAT_STALE_SEC, heartbeatText, isKrSymbol, num, shares, usd } from "@/lib/plans";
 import type { ExecutorStatus, Plan, PlanParams } from "@/lib/plans";
+import { closeAfterWindow } from "@/lib/plan-time";
+export { closeAfterWindow, sevenDaysLaterKst, toKstInput } from "@/lib/plan-time";
 
 /** 화면에서 보이는 글자만 바꾼 이름 (F) · 서버 기록 코드 · data-testid · aria-label 구조는 그대로 */
 export const ADOPT_NAME = "이미 산 종목 맡기기";
@@ -73,11 +75,6 @@ export function easyText(s: string | null | undefined): string {
 
 export const NOTE_MAX = 200;
 
-/** 7일 뒤 한국 시각(분까지) · datetime-local 칸 값 모양 (브라우저 시간대와 상관없이 한국 시각) */
-export function sevenDaysLaterKst(now: number = Date.now()): string {
-  return new Date(now + 7 * 86_400_000 + 9 * 3_600_000).toISOString().slice(0, 16);
-}
-
 /** 자동(바이오) 초안인가 · 바이오 자료(레이더 · 8-K · 임상)가 하나라도 있는가 */
 export function hasBioData(plan: Plan, why: { radar?: unknown; eight_k?: unknown; trial?: unknown } | null | undefined): boolean {
   return plan.source === "draft" || !!(why && (why.radar || why.eight_k || why.trial));
@@ -104,13 +101,6 @@ export function noEntryClose(p: Plan): boolean {
   if (emptyVal(p.params.entry_window_end)) return false;
   if (emptyVal(p.params.entry_close_at)) return true;
   return closeAfterWindow(p.params.entry_close_at, p.params.entry_window_end);
-}
-
-/** 매수 마감이 진입 창 끝보다 늦은가 (시간대 포함 문자열 비교 · 읽지 못하면 false) */
-export function closeAfterWindow(close: unknown, windowEnd: unknown): boolean {
-  const c = Date.parse(String(close ?? ""));
-  const w = Date.parse(String(windowEnd ?? ""));
-  return Number.isFinite(c) && Number.isFinite(w) && c > w;
 }
 
 export const NO_CLOSE_WARN = "매수 마감이 없거나 진입 창 끝보다 늦습니다 · 진입 창 끝이 지나도 매수 대기 주문은 매수 마감 시각까지(없으면 7일 뒤까지) 취소되지 않습니다.";
@@ -171,12 +161,4 @@ export function endedLine(p: { ended?: { reason: string | null; at: string | nul
   const reason = e?.reason && /[가-힣]/.test(e.reason) ? e.reason : p.halted_reason && /[가-힣]/.test(p.halted_reason) ? p.halted_reason : null;
   const at = fmt(e?.at ?? p.updated_at ?? null);
   return `끝난 까닭: ${reason ?? "기록된 까닭 없음"} · 끝난 시각 ${at}`;
-}
-
-/** 서버가 저장한 진입 창 끝(시간대 포함 문자열) → datetime-local 칸 값 (한국 시각 · 분까지) */
-export function toKstInput(v: unknown): string {
-  if (typeof v !== "string" || !v) return "";
-  if (/\+09:00$/.test(v)) return v.slice(0, 16);
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? "" : new Date(d.getTime() + 9 * 3_600_000).toISOString().slice(0, 16);
 }
