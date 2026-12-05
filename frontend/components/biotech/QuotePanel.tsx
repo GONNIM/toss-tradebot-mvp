@@ -151,8 +151,11 @@ export function QuoteDetails({
   name,
   errorText,
   endpoint,
+  hideLiveNote,
 }: {
   ticker: string;
+  /** 1205-02b · 계획 화면: 이미 로그인한 관리자에게 「실시간 가격은 바이오 후보만…」 안내를 숨긴다 (자료 · 로그인 규칙은 그대로) */
+  hideLiveNote?: boolean;
   name?: string;
   /** 1128-01 ㉣ · 미국 비후보 종목은 /api/v1/stock/{ticker}/quote (없으면 바이오 후보 길) */
   endpoint?: string;
@@ -208,7 +211,7 @@ export function QuoteDetails({
       <div className="p-3">
         {loading && <p className="text-xs text-muted-foreground">불러오는 중입니다.</p>}
         {err && <p className="text-xs text-warn">{err}</p>}
-        {view && !loading && <Body v={view} />}
+        {view && !loading && <Body v={hideLiveNote ? { ...view, live_note: null } : view} />}
       </div>
     </div>
   );

@@ -21,7 +21,7 @@ export function ladderLine(params: PlanParams | undefined): { text: string; isDe
     const t = nums.map((x) => `−${(x * 100).toFixed(1).replace(/\.0$/, "")}%`).join(" · ");
     return { text: `손절: 평균 매수가 기준 ${t}`, isDefault: false };
   }
-  return { text: "손절: 평균 매수가 기준 −3 · −5 · −7% (기본 규칙)", isDefault: true };
+  return { text: "손절: 평균 매수가 기준 −3% · −5% · −7% (기본 규칙)", isDefault: true };
 }
 
 export const PRICE_NOTE = "값은 규칙으로 계산한 것이며 추정 · 보장 아님. 손절 값은 체결된 평균 매수가가 정해진 뒤에 정해집니다.";

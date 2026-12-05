@@ -33,7 +33,7 @@ export const CANDIDATE_INFO: Record<string, CandidateInfo> = {
   serenity: {
     name: "분석가 Serenity 의견",
     origin: "Serenity",
-    meaning: "인공지능 · 반도체 공급망을 다루는 분석가 Serenity 의 글에서 이 사이트가 뽑은 종목 의견입니다.",
+    meaning: "분석가 Serenity 의 글에서 이 사이트가 뽑은 종목 의견입니다(근거 문서: 주로 인공지능 · 반도체 공급망을 다루는 분석가).",
     scoreMeaning: "15원칙 점수는 그 분석가의 15가지 원칙에 이 종목이 얼마나 맞는지 센 값입니다. 신뢰도는 0~1 값입니다.",
   },
   meme: {
@@ -87,6 +87,13 @@ export function candidateView(sig: SignalLike): CandidateView {
   let explain = info.scoreMeaning;
   if (sig.source === "meme") {
     explain = `${info.scoreMeaning} ${MEME_STAGE.map((m) => `${m.easy} ${m.range}`).join(" · ")}.`;
+  }
+  if (sig.source === "serenity") {
+    // 1205-02b · 화면에 실제로 보이는 값만 설명한다
+    const parts: string[] = [];
+    if (sig.summary.includes("15원칙 점수")) parts.push("15원칙 점수는 그 분석가의 15가지 원칙에 이 종목이 얼마나 맞는지 센 값입니다.");
+    if (sig.summary.includes("신뢰도")) parts.push("신뢰도는 0~1 값입니다.");
+    explain = parts.length > 0 ? parts.join(" ") : null;
   }
   return { title: `${info.name} (${info.origin})`, meaning: info.meaning, summary: easySummary(sig.source, sig.summary), explain };
 }

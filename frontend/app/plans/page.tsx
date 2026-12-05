@@ -17,7 +17,7 @@ import { usePlanStatus } from "@/components/plans/ModeBand";
 import { ADOPT_NAME, PRICE_NOTE, SOURCE_CHIP, endedLine, ladderLine, missingValues } from "@/components/plans/planView";
 import { BTN_LINE, BTN_PRIMARY, CARD, Chip, Notice, StatCell, StatGrid } from "@/components/plans/ui";
 import { WhenChips } from "@/components/plans/WhenCard";
-import { whyBriefLine } from "@/components/plans/WhyCards";
+import { noteBriefLine, whyBriefLine } from "@/components/plans/WhyCards";
 
 export default function PlansPage() {
   const status = usePlanStatus();
@@ -124,6 +124,8 @@ function OpenGroups({ rows, openSyms, onToggle }: { rows: PlanRow[]; openSyms: R
                   <span className="text-sm tabular-nums text-muted-foreground">계획 {g.length}건</span>
                   <Chip tone={lead.state === "HALTED" ? "warn" : "on"}>{STATE_LABEL[lead.state] ?? "알 수 없는 단계"}</Chip>
                   <span className="text-xs text-muted-foreground">{modes.join(modeSep)}</span>
+                  {Array.from(new Set(g.map((p) => SOURCE_CHIP[p.source] ?? "직접 만듦"))).map((c) => <Chip key={c} testid={`group-source-${sym}`}>{c}</Chip>)}
+                  {g.some((p) => p.state === "DRAFT" && missingValues(p).length > 0) && <Chip tone="warn" testid={`group-missing-${sym}`}>값 빠짐</Chip>}
                   {halted && lead.state !== "HALTED" && <Chip tone="warn">{STATE_LABEL.HALTED}</Chip>}
                 </span>
                 <span className="shrink-0 text-sm font-medium text-primary">{shown ? "접기 ▲" : "펼치기 ▼"}</span>
@@ -188,7 +190,9 @@ function PlanCard({ p }: { p: PlanRow }) {
                   <StatCell label="손절" testid={`row-stop-${p.id}`} lines={[{ v: stopVal }]} note={<span className="break-keep">{lad.isDefault ? "평균 매수가 기준 · 기본 규칙" : "평균 매수가 기준"}</span>} />
                   <StatCell label="수량" testid={`row-qty-${p.id}`} lines={[{ v: qtyText(qty) }]} note={qtyOk || terminal ? undefined : "값이 빠져 있습니다"} />
                 </StatGrid>
-                {whyBriefLine(p.why) && (
+                {p.source === "manual" ? (
+                  <span className="block break-words text-sm text-muted-foreground" data-testid={`row-why-${p.id}`}>{noteBriefLine(p)}</span>
+                ) : whyBriefLine(p.why) && (
                   <span className="block text-sm text-muted-foreground tabular-nums" data-testid={`row-why-${p.id}`}>{whyBriefLine(p.why)}</span>
                 )}
                 <span className="flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums text-muted-foreground">

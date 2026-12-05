@@ -6,7 +6,7 @@
 // 실거래 · 모의 스위치와 비상 정지 해제는 이 화면에 두지 않는다 (관리자 설정 화면).
 // 1116-01: C 맨 위 빠진 값 목록 + 고치기(초안만 · PATCH /plans/{id}) + 빠진 값이 있으면 승인 단추 잠금 · G 판 번호 · 확인값 · 영어 기록 코드는 「자세히」 ·
 // F 보이는 낱말(다리 → 걸린 주문 · Kill Switch → 비상 정지 · 보유 인수 → 이미 산 종목 맡기기) · I 승인 단추 옆 설정 이동 링크.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -266,6 +266,18 @@ export default function PlanDetailPage() {
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["plans"] });
 
+  // 1205-02b · 어느 「고치기」 단추를 눌러도 열린 입력 칸으로 스크롤하고 첫 칸에 포커스를 둔다
+  const fixRef = useRef<HTMLElement | null>(null);
+  const [fixTick, setFixTick] = useState(0); // 단추를 누를 때마다 올려, 이미 열려 있어도 다시 스크롤한다
+  useEffect(() => {
+    if (!fixOpen) return;
+    const t = setTimeout(() => {
+      fixRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      (fixRef.current?.querySelector("input,textarea") as HTMLElement | null)?.focus?.({ preventScroll: true });
+    }, 50);
+    return () => clearTimeout(t);
+  }, [fixOpen, fixTick]);
+
   // 고치기 입력 칸은 열 때 지금 값으로 채운다
   useEffect(() => {
     if (fixOpen && p) {
@@ -516,18 +528,18 @@ export default function PlanDetailPage() {
               <p>서버가 예산을 매수가로 나눠 정합니다 (예산 ÷ (매수가 × 1.001) 을 6 의 배수로 내림). 예산이 작으면 수량이 정해지지 않습니다.</p>
             </details>
           )}
-          <button type="button" onClick={() => setFixOpen((v) => !v)} aria-label="빠진 값 고치기" data-testid="btn-fix" className={BTN_LINE}>
+          <button type="button" onClick={() => { setFixOpen((v) => !v); setFixTick((t) => t + 1); }} aria-label="빠진 값 고치기" data-testid="btn-fix" className={BTN_LINE}>
             {fixOpen ? "고치기 닫기" : "고치기"}
           </button>
         </section>
       )}
       {p.state === "DRAFT" && missing.length === 0 && !fixOpen && (
-        <button type="button" onClick={() => setFixOpen(true)} aria-label="초안 값 고치기" data-testid="btn-fix-open" className={`${BTN_LINE} w-fit`}>
+        <button type="button" onClick={() => { setFixOpen(true); setFixTick((t) => t + 1); }} aria-label="초안 값 고치기" data-testid="btn-fix-open" className={`${BTN_LINE} w-fit`}>
           초안 값 고치기
         </button>
       )}
       {p.state === "DRAFT" && fixOpen && (
-        <section aria-label="초안 고치기" data-testid="fix-form" className="space-y-3 rounded-[14px] border border-border bg-card p-3">
+        <section ref={fixRef} aria-label="초안 고치기" data-testid="fix-form" className="space-y-3 rounded-[14px] border border-border bg-card p-3">
           <p className="text-sm text-muted-foreground">고치면 판 번호가 바뀌어 이미 받은 확인 코드는 쓸 수 없습니다 · 승인 때 새 코드를 받습니다. 초안일 때만 고칠 수 있습니다.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             {!isAdopt && (
@@ -542,7 +554,7 @@ export default function PlanDetailPage() {
             </Field>
             {!isAdopt && !kr && (
               <div className="space-y-2 sm:col-span-2" data-testid="fx-window">
-                <Field label="진입 창 끝 (한국 시각 · 꼭 넣어 주십시오)" hint="저장하면 매수 마감도 같은 시각으로 함께 저장됩니다(매수 마감이 비었거나 이 시각보다 늦을 때만 · 더 이르면 그대로). 이 시각이 지나면 실행기가 아직 안 산 매수 주문을 취소합니다. 비워 두면 7일 뒤 만료됩니다.">
+                <Field label="진입 창 끝 (한국 시각 · 꼭 넣어 주십시오)" hint="저장하면 매수 마감도 같은 시각으로 함께 저장됩니다(매수 마감이 비었거나 이 시각보다 늦을 때만 · 더 이르면 그대로). 이 시각이 지나면 실행기가 아직 안 산 매수 주문을 취소합니다. 이 칸이 비어 있으면 매수 주문이 7일 뒤 만료되어 위 경고가 계속 보입니다.">
                   <input type="datetime-local" value={fx.win} onChange={(e) => setFx({ ...fx, win: e.target.value })} aria-label="고칠 진입 창 끝" data-testid="fx-window-end" className={INPUT} />
                 </Field>
                 <button type="button" onClick={() => setFx({ ...fx, win: sevenDaysLaterKst() })} aria-label="진입 창 끝을 7일 뒤로 넣기" data-testid="fx-window-7d" className={BTN_LINE}>7일 뒤로 넣기</button>
@@ -599,7 +611,7 @@ export default function PlanDetailPage() {
 
       <section aria-label="시세 기준 값" className="rounded-[14px] border border-border bg-card px-3">
         <dl>
-          <Row k="현재가" v={live?.price != null ? `${usd(live.price, 4)} · ${kstNow(live.price_at)}` : "확인 못 함"} testid="val-price" />
+          <Row k="현재가" v={live?.price != null ? `${usd(live.price, 4)} · ${kstNow(live.price_at)}` : p.state === "DRAFT" ? "승인 전이라 실행기가 아직 시세를 읽지 않습니다" : "확인 못 함"} testid="val-price" />
           <Row
             k="계획 평가 손익 (추정 · 보장 아님)"
             v={pnl ? `${pnl.usd > 0 ? "+" : ""}${usd(pnl.usd)} · ${pct(pnl.pct)}` : "확인 못 함"}
@@ -668,7 +680,7 @@ export default function PlanDetailPage() {
             </button>
           )}
           {p.state === "DRAFT" && (
-            <button type="button" onClick={() => { setFixOpen(true); window.scrollTo?.({ top: 0, behavior: "smooth" }); }} aria-label="초안 값 고치기 (승인 단추 옆)" data-testid="btn-fix-near-approve" className={BTN_LINE}>
+            <button type="button" onClick={() => setFixOpen(true)} aria-label="초안 값 고치기 (승인 단추 옆)" data-testid="btn-fix-near-approve" className={BTN_LINE}>
               고치기
             </button>
           )}
