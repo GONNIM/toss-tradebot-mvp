@@ -193,7 +193,8 @@ async def test_refresh_backtests_inserts_and_counts():
     idx = pd.date_range("2026-01-01", periods=200, freq="D")
     prices = [100.0 + i for i in range(200)]
     df = pd.DataFrame({"Open": prices, "Close": prices}, index=idx)
-    result = await refresh_backtests(batch_size=10, concurrency=2, ticker_client=_fake_client(df))
+    # 시험 DB 는 메모리 연결 하나라 동시 세션 두 개가 commit 이 섞인다 (12/05 CI 두 번 흔들림 · 1204-03 과 같은 원인) → 시험은 1 로
+    result = await refresh_backtests(batch_size=10, concurrency=1, ticker_client=_fake_client(df))
     # v6 · delisting 필드 추가
     assert result == {"pending": 2, "computed": 2, "failed": 0, "delisting": 0}
 
