@@ -24,10 +24,13 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: backend/pyproject.toml
+          cache-dependency-path: |
+            backend/pyproject.toml
+            backend/constraints-ci.txt
       - name: Install backend (dev extras)
-        # greenlet: pyproject 에 빠져 있다 (SQLAlchemy asyncio 가 요구 · 서버 venv 에는 다른 길로 들어와 있음). 의존성 고치기는 이 PR 범위 밖이라 시험 환경에서만 더한다.
-        run: pip install -e "backend[dev]" greenlet -q
+        # constraints-ci.txt: 로컬 시험 venv 의 판을 그대로 고정한다 (pyproject 는 >= 라 CI 가 최신판을 받아 SQLAlchemy 메모리 DB 주소 · sentry 옵션이 달라져 6건 실패했음 · 12/05).
+        # 서버 pip 설치에는 쓰지 않는다 (운영 판은 이 PR 이 바꾸지 않음). greenlet 은 pyproject 에 빠져 있어 여기서 더한다.
+        run: pip install -e "backend[dev]" greenlet -c backend/constraints-ci.txt -q
       - name: pytest (backend 폴더에서)
         working-directory: backend
         run: python -m pytest -q -p no:cacheprovider
