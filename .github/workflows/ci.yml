@@ -26,7 +26,8 @@ jobs:
           cache: pip
           cache-dependency-path: backend/pyproject.toml
       - name: Install backend (dev extras)
-        run: pip install -e "backend[dev]" -q
+        # greenlet: pyproject 에 빠져 있다 (SQLAlchemy asyncio 가 요구 · 서버 venv 에는 다른 길로 들어와 있음). 의존성 고치기는 이 PR 범위 밖이라 시험 환경에서만 더한다.
+        run: pip install -e "backend[dev]" greenlet -q
       - name: pytest (backend 폴더에서)
         working-directory: backend
         run: python -m pytest -q -p no:cacheprovider
