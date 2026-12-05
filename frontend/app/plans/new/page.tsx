@@ -237,7 +237,7 @@ function NewPlanForm() {
           <details open={more} onToggle={(e) => setMore((e.currentTarget as HTMLDetailsElement).open)} data-testid="new-more" className="rounded-lg border border-border bg-card px-3 py-2">
             <summary className="min-h-[32px] cursor-pointer text-sm font-semibold" aria-label="나머지 칸 펼치기">더 입력하기 (계획 종류 · 수량 · 1차 익절 · 시각)</summary>
             <div className="mt-2 grid gap-3 sm:grid-cols-2">
-              <Field label="계획 종류">
+              <Field label="계획 종류" hint={`${MODE_LABEL.test}: 토스에 실제 주문이 나갑니다(소액 한도). ${MODE_LABEL.paper}: 주문이 나가지 않고 가상으로만 처리합니다.`}>
                 <select value={mode} onChange={(e) => setMode(e.target.value as PlanMode)} aria-label="계획 종류" data-testid="in-mode" className={INPUT}>
                   <option value="live">{MODE_LABEL.live}</option>
                   <option value="test">{MODE_LABEL.test}</option>

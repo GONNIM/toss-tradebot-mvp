@@ -15,6 +15,7 @@ import {
   countLine,
   distLine,
   liveLine,
+  GRADE_NOTE_KO,
   md,
   ratioPct,
   shares,
@@ -74,11 +75,11 @@ function Body({ v }: { v: QuoteView }) {
           <div className="tabular-nums">{countLine(o)}</div>
           {tl && <div className="tabular-nums">{tl}</div>}
           <div className="tabular-nums">
-            의견 분포 · {distLine(o)} <span className="text-muted-foreground">({o.grade_note})</span>
+            의견 분포 · {distLine(o)} <span className="text-muted-foreground">({GRADE_NOTE_KO})</span>
           </div>
           {o.changes.length > 0 && (
             <div>
-              <div className="text-muted-foreground">최근 등급·목표가 변경 ({o.grade_note})</div>
+              <div className="text-muted-foreground">최근 등급·목표가 변경 ({GRADE_NOTE_KO})</div>
               <ul className="list-disc pl-5 tabular-nums">
                 {o.changes.map((c, i) => (
                   <li key={i}>{changeLine(c)}</li>
@@ -152,7 +153,10 @@ export function QuoteDetails({
   errorText,
   endpoint,
   hideLiveNote,
+  onLoaded,
 }: {
+  /** 1205-02c · 자료를 읽으면 한 번 알려 준다 (계획 화면이 받지 못한 항목을 말하려고) */
+  onLoaded?: (v: QuoteView) => void;
   ticker: string;
   /** 1205-02b · 계획 화면: 이미 로그인한 관리자에게 「실시간 가격은 바이오 후보만…」 안내를 숨긴다 (자료 · 로그인 규칙은 그대로) */
   hideLiveNote?: boolean;
@@ -195,6 +199,11 @@ export function QuoteDetails({
       alive = false;
     };
   }, [ticker, endpoint]);
+
+  useEffect(() => {
+    if (view) onLoaded?.(view);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
 
   return (
     <div

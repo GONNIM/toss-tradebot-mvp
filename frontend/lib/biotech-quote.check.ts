@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { BIOTECH_BASIS_LINE, changeLine, countLine, liveLine, ratioPct, shares, sourceLine, targetLine, usd, type QuoteOpinion, type QuoteView } from "./biotech-quote";
+import { BIOTECH_BASIS_LINE, changeLine, gradeKo, countLine, liveLine, ratioPct, shares, sourceLine, targetLine, usd, type QuoteOpinion, type QuoteView } from "./biotech-quote";
 
 const op: QuoteOpinion = {
   head: "전문가 의견 모음 · 추정 · 보장 아님", grade_note: "증권사 표기 원문 (번역 · 해석 안 함)", n_opinions: 10,
@@ -12,8 +12,8 @@ const op: QuoteOpinion = {
 assert.equal(countLine(op), "의견 수 10명 · 의견 분포 합 11명 (야후 집계끼리 다름 · 둘 다 그대로 보여 드립니다)");
 assert.equal(targetLine(op), "목표가 평균 95.70 · 중앙 88.00 · 최고 150.00 · 최저 80.00 (달러)");
 assert.equal(targetLine({ ...op, targets: {} }), null);
-assert.equal(changeLine({ date: "2026-10-12", firm: "Firm One", to_grade: "Buy", from_grade: "Buy", action: "main", pt_now: 84, pt_prior: 70 }), "10/12 Firm One · Buy · 목표가 70 → 84");
-assert.equal(changeLine({ date: "2026-01-28", firm: "Firm Two", to_grade: "Overweight", from_grade: "", action: "init", pt_now: 66, pt_prior: 0 }), "1/28 Firm Two · Overweight · 목표가 66");
+assert.equal(changeLine({ date: "2026-10-12", firm: "Firm One", to_grade: "Buy", from_grade: "Buy", action: "main", pt_now: 84, pt_prior: 70 }), "10/12 Firm One · 매수(Buy) · 목표가 70 → 84");
+assert.equal(changeLine({ date: "2026-01-28", firm: "Firm Two", to_grade: "Overweight", from_grade: "", action: "init", pt_now: 66, pt_prior: 0 }), "1/28 Firm Two · 비중 확대(Overweight) · 목표가 66");
 assert.equal(usd(2_712_858_368), "2.71B 달러");
 assert.equal(usd(481_593_984), "481.6M 달러");
 assert.equal(shares(1_124_404), "1.12M주");
@@ -57,3 +57,6 @@ for (const f of [path.join(root, "components/biotech/QuotePanel.tsx"), path.join
 }
 assert.deepEqual(hits, [], "새 화면 고정 문자열에 금지 낱말: " + hits.join(" | "));
 console.log("ok");
+
+assert.equal(gradeKo("Underperform"), "시장 수익률 하회(Underperform)");
+assert.equal(gradeKo("Some New Grade"), "Some New Grade");

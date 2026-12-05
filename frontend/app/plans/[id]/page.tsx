@@ -11,7 +11,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  plansApi, MODE_LABEL, STATE_LABEL, STATE_FLOW, TERMINAL_STATES, ROLE_LABEL, LEG_STATUS_LABEL, TAG_LABEL, VALUE_LABEL, PLAN_SOURCE_LABEL,
+  plansApi, MODE_LABEL, MODE_HINT, STATE_LABEL, STATE_FLOW, TERMINAL_STATES, ROLE_LABEL, LEG_STATUS_LABEL, TAG_LABEL, VALUE_LABEL, PLAN_SOURCE_LABEL,
   errText, isKrSymbol, isStale, STALE_MSG, kst, num, pct, qtyText, shares, usd, TP1_MODE_LABEL,
 } from "@/lib/plans";
 import type { ActualLeg, Leg, Plan, PlanDetail } from "@/lib/plans";
@@ -462,6 +462,7 @@ export default function PlanDetailPage() {
       <section aria-label="계획 종류 띠" data-testid="plan-mode-band" className={`rounded-lg border px-3 py-2 text-sm font-semibold ${isPaper ? "border-warn/40 bg-warn/5 text-warn" : "border-primary/40 bg-primary/10 text-primary"}`}>
         {isPaper ? "모의 시험 · 토스 주문 없음" : p.mode === "test" ? "실제 주문 시험" : p.state === "DRAFT" ? "실전 계획 · 승인 전에는 주문 없음" : "실전 계획"}
         {isAdopt ? ` · ${ADOPT_NAME}` : ""}
+        {MODE_HINT[p.mode] && <span className="mt-0.5 block text-xs font-normal" data-testid="mode-hint">{MODE_HINT[p.mode]}</span>}
       </section>
 
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -554,9 +555,12 @@ export default function PlanDetailPage() {
             </Field>
             {!isAdopt && !kr && (
               <div className="space-y-2 sm:col-span-2" data-testid="fx-window">
-                <Field label="진입 창 끝 (한국 시각 · 꼭 넣어 주십시오)" hint="저장하면 매수 마감도 같은 시각으로 함께 저장됩니다(매수 마감이 비었거나 이 시각보다 늦을 때만 · 더 이르면 그대로). 이 시각이 지나면 실행기가 아직 안 산 매수 주문을 취소합니다. 이 칸이 비어 있으면 매수 주문이 7일 뒤 만료되어 위 경고가 계속 보입니다.">
+                <Field label="진입 창 끝 (한국 시각 · 꼭 넣어 주십시오)" hint="저장하면 매수 마감도 같은 시각으로 함께 저장됩니다(매수 마감이 비었거나 이 시각보다 늦을 때만 · 더 이르면 그대로). 이 시각이 지나면 실행기가 아직 안 산 매수 주문을 취소합니다.">
                   <input type="datetime-local" value={fx.win} onChange={(e) => setFx({ ...fx, win: e.target.value })} aria-label="고칠 진입 창 끝" data-testid="fx-window-end" className={INPUT} />
                 </Field>
+                <p className="rounded-lg border border-warn/40 bg-warn/5 px-3 py-2 text-sm font-bold text-warn" data-testid="fx-window-warn">
+                  주의 · 이 칸이 비어 있으면 매수 주문이 7일 뒤 만료되어 위 경고가 계속 보입니다.
+                </p>
                 <button type="button" onClick={() => setFx({ ...fx, win: sevenDaysLaterKst() })} aria-label="진입 창 끝을 7일 뒤로 넣기" data-testid="fx-window-7d" className={BTN_LINE}>7일 뒤로 넣기</button>
               </div>
             )}
@@ -680,8 +684,8 @@ export default function PlanDetailPage() {
             </button>
           )}
           {p.state === "DRAFT" && (
-            <button type="button" onClick={() => setFixOpen(true)} aria-label="초안 값 고치기 (승인 단추 옆)" data-testid="btn-fix-near-approve" className={BTN_LINE}>
-              고치기
+            <button type="button" onClick={() => { setFixOpen((v) => !v); setFixTick((t) => t + 1); }} aria-label="초안 값 고치기 (승인 단추 옆)" aria-expanded={fixOpen} data-testid="btn-fix-near-approve" className={BTN_LINE}>
+              {fixOpen ? "고치기 닫기" : "고치기"}
             </button>
           )}
           {p.state === "DRAFT" && locked && (

@@ -187,7 +187,7 @@ function PlanCard({ p }: { p: PlanRow }) {
                     lines={adopt ? [{ k: "평균 단가", v: usd(p.params.adopt?.avg_price ?? p.avg_price) }] : [{ k: "매수 감시가", v: usd(p.params.buy_watch) }, { k: "매수 주문가", v: usd(p.params.buy_order) }]}
                   />
                   <StatCell label="팔 값" testid={`row-sell-${p.id}`} lines={[{ k: "1차 익절 감시가", v: usd(p.params.tp1_watch) }, { k: "1차 익절 주문가", v: usd(p.params.tp1_order) }]} />
-                  <StatCell label="손절" testid={`row-stop-${p.id}`} lines={[{ v: stopVal }]} note={<span className="break-keep">{lad.isDefault ? "평균 매수가 기준 · 기본 규칙" : "평균 매수가 기준"}</span>} />
+                  <StatCell label="손절" testid={`row-stop-${p.id}`} lines={[{ v: stopVal.split(" · ").map((x, i) => <span key={i}>{i > 0 ? " · " : ""}<span className="whitespace-nowrap">{x}</span></span>) }]} note={<span className="break-keep">{lad.isDefault ? "평균 매수가 기준 · 기본 규칙" : "평균 매수가 기준"}</span>} />
                   <StatCell label="수량" testid={`row-qty-${p.id}`} lines={[{ v: qtyText(qty) }]} note={qtyOk || terminal ? undefined : "값이 빠져 있습니다"} />
                 </StatGrid>
                 {p.source === "manual" ? (
@@ -198,7 +198,7 @@ function PlanCard({ p }: { p: PlanRow }) {
                 <span className="flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums text-muted-foreground">
                   <span data-testid={`row-conds-${p.id}`}>걸린 조건주문 {p.live_cond_count ?? "확인 못 함"}{typeof p.live_cond_count === "number" ? "건" : ""}</span>
                   <span data-testid={`row-tp1-${p.id}`}>1차 익절 {p.tp1_mode ? TP1_MODE_LABEL[p.tp1_mode] : "정해지지 않음"}</span>
-                  <span data-testid={`row-price-${p.id}`}>현재가 {p.price != null ? `${usd(p.price, 4)} · ${kst(p.price_at)}` : "확인 못 함"}</span>
+                  <span data-testid={`row-price-${p.id}`}>현재가 {p.price != null ? `${usd(p.price, 4)} · ${kst(p.price_at)}` : p.state === "DRAFT" ? "승인 전이라 실행기가 아직 시세를 읽지 않습니다" : "확인 못 함"}</span>
                 </span>
                 <span className="block text-xs text-muted-foreground" data-testid={`row-note-${p.id}`}>{PRICE_NOTE}</span>
               </Link>

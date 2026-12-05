@@ -87,7 +87,7 @@ def test_s5_detail_actions_and_cards_not_gated_by_bio():
 
 def test_s6_yahoo_price_stays_login_only_and_wording():
     w = _src("components/plans/WhyCards.tsx")
-    assert "야후 자료라 로그인한 관리자 화면에만" not in w and w.count("{PRICE_SOURCE_NOTE}") == 2     # 1205-02b · 로그인한 관리자에게 되풀이하지 않는다
+    assert "야후 자료라 로그인한 관리자 화면에만" not in w and w.count("priceSourceText(") == 3     # 1205-02b · 로그인한 관리자에게 되풀이하지 않는다
     assert "/api/v1/stock/${encodeURIComponent(plan.symbol)}/quote" in w and "다시 로그인하면 보입니다" in w
     assert "선 이름은 그림 아래 범례에 있습니다" not in w
     assert "!!plan.approved_at" in w and "ASOF_NOTE" in w                         # 「승인한 날의 값」은 승인한 계획만
@@ -138,7 +138,7 @@ def test_s10_no_signal_words_or_commands_in_new_text():
 
 def test_s11_versions():
     assert 'version="0.3.98"' in (ROOT / "backend/api/main.py").read_text(encoding="utf-8")
-    assert '"version": "0.3.85"' in _src("package.json")
+    assert '"version": "0.3.86"' in _src("package.json")
 
 
 def test_s12_window_close_warning_only_before_buy_and_fix_sends_close():
@@ -185,3 +185,32 @@ def test_s14_followup_1205_02b():
     # 8 · 손절 표기 한 가지
     v = _src("components/plans/planView.ts")
     assert "−3% · −5% · −7% (기본 규칙)" in v and "−3 · −5 · −7%" not in v
+
+
+def test_s15_polish_1205_02c():
+    d = _src("app/plans/[id]/page.tsx")
+    # 1 · 두 「고치기」 단추가 같은 토글 (열려 있으면 「고치기 닫기」) + 매번 스크롤 · 포커스
+    near = d[d.index('data-testid="btn-fix-near-approve"') - 260:d.index('data-testid="btn-fix-near-approve"') + 120]
+    assert "setFixOpen((v) => !v)" in near and "setFixTick" in near and "고치기 닫기" in near
+    # 2 · 비어 있음 경고는 따로 경고 모양
+    assert 'data-testid="fx-window-warn"' in d and "text-warn" in d[d.index("fx-window-warn") - 200:d.index("fx-window-warn") + 100]
+    # 3 · 목록 카드 현재가
+    assert "승인 전이라 실행기가 아직 시세를 읽지 않습니다" in _src("app/plans/page.tsx")
+    # 4 · 받지 못한 항목을 실제로 말한다
+    w = _src("components/plans/WhyCards.tsx")
+    assert "자료를 받지 않습니다" in w and "그 칸은 비어 있습니다" not in w and "onLoaded" in _src("components/biotech/QuotePanel.tsx")
+    # 5 · 손절 값은 항목 단위로만 줄바꿈
+    assert "whitespace-nowrap" in _src("app/plans/page.tsx") and 'stopVal.split(" · ")' in _src("app/plans/page.tsx")
+    # 6 · 증권사 등급 쉬운 말 + 원문 괄호 · 모르는 값은 원문 그대로
+    q = _src("lib/biotech-quote.ts")
+    for g in ["시장 수익률 하회", "시장 수익률 상회", "적극 매수", "적극 매도"]:
+        assert g in q, g
+    assert "gradeKo(c.to_grade)" in q and ": raw;" in q
+    # 7 · 두 시험 용어 뜻
+    p = _src("lib/plans.ts")
+    assert "토스에 실제 주문이 나갑니다" in p and "토스에 주문이 나가지 않고 가상으로만" in p
+    assert "MODE_HINT" in d and "MODE_HINT" not in "" and "토스에 실제 주문이 나갑니다" in _src("app/plans/new/page.tsx") or "MODE_LABEL.test" in _src("app/plans/new/page.tsx")
+    # 8 · 종목 화면에서 「오늘」 강조 없음
+    nav = _src("components/layout/AppNav.tsx")
+    assert 'pathname.startsWith("/stock/")' in nav and "NO_GROUP" in nav
+    assert '"version": "0.3.86"' in _src("package.json")

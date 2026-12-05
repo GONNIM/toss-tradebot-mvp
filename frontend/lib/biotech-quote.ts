@@ -49,13 +49,25 @@ export type QuoteView = {
   empty_note?: string;
 };
 
-// 의견 분포 라벨 · 증권사 표기 원문 그대로 (번역 안 함 · Fable 2차 질문 2)
+// 1205-02c · 증권사 등급은 쉬운 한국어 + 원문 괄호 (옛 「번역 안 함」 기준을 사용자 12/05 지시로 바꿈) · 등급 이름표일 뿐 매수 · 매도를 권하는 말이 아님
+// 낱말은 야후가 주는 값(분포 5칸 · 등급 변경 줄의 ToGrade) 가운데 흔한 것만 · 모르는 값은 원문 그대로 둔다.
+export const GRADE_KO: Record<string, string> = {
+  "strong buy": "적극 매수", buy: "매수", outperform: "시장 수익률 상회", overweight: "비중 확대", "market outperform": "시장 수익률 상회",
+  hold: "보유", neutral: "중립", "market perform": "시장 수익률 수준", "equal-weight": "비중 유지", "sector perform": "업종 수익률 수준", "in-line": "기준 수준",
+  underperform: "시장 수익률 하회", underweight: "비중 축소", reduce: "비중 축소", sell: "매도", "strong sell": "적극 매도",
+};
+export const GRADE_NOTE_KO = "증권사 등급을 쉬운 말로 옮기고 원문을 괄호에 함께 적었습니다 · 해석을 덧붙이지 않음";
+export function gradeKo(g: string | null | undefined): string {
+  const raw = (g ?? "").trim();
+  const ko = GRADE_KO[raw.toLowerCase()];
+  return ko ? `${ko}(${raw})` : raw;
+}
 export const DIST_LABELS: { key: keyof QuoteOpinion["dist"]; label: string }[] = [
-  { key: "strongBuy", label: "Strong Buy" },
-  { key: "buy", label: "Buy" },
-  { key: "hold", label: "Hold" },
-  { key: "sell", label: "Sell" },
-  { key: "strongSell", label: "Strong Sell" },
+  { key: "strongBuy", label: gradeKo("Strong Buy") },
+  { key: "buy", label: gradeKo("Buy") },
+  { key: "hold", label: gradeKo("Hold") },
+  { key: "sell", label: gradeKo("Sell") },
+  { key: "strongSell", label: gradeKo("Strong Sell") },
 ];
 
 export const QUOTE_TOGGLE_OPEN = "가격·전문가 의견 보기";
@@ -129,7 +141,7 @@ export function targetLine(o: QuoteOpinion): string | null {
 }
 
 export function changeLine(c: QuoteChange): string {
-  const grade = c.from_grade && c.from_grade !== c.to_grade ? `${c.from_grade} → ${c.to_grade}` : c.to_grade;
+  const grade = c.from_grade && c.from_grade !== c.to_grade ? `${gradeKo(c.from_grade)} → ${gradeKo(c.to_grade)}` : gradeKo(c.to_grade);
   const pt = c.pt_now != null ? ` · 목표가 ${c.pt_prior != null && c.pt_prior > 0 ? `${c.pt_prior} → ` : ""}${c.pt_now}` : "";
   return `${md(c.date)} ${c.firm} · ${grade}${pt}`;
 }

@@ -314,7 +314,7 @@ export function PriceCard({ plan }: { plan: Plan }) {
           note={pl.stopPct !== null ? stopNote(pl) : undefined}
         />
       </div>
-      <p className="text-xs text-muted-foreground" data-testid="price-source-note">{PRICE_SOURCE_NOTE}</p>
+      <p className="text-xs text-muted-foreground" data-testid="price-source-note">{priceSourceText(b, !!v)}</p>
     </section>
   );
 }
@@ -322,7 +322,16 @@ export function PriceCard({ plan }: { plan: Plan }) {
 // ───────── 1205-02 · 바이오 자료가 없는 계획 ─────────
 
 /** 1205-02b · 계획 화면은 관리자 로그인 화면이라 「로그인한 관리자 화면에만」 말을 되풀이하지 않는다 (야후 자료는 로그인 API 로만 읽는 규칙은 그대로) */
-export const PRICE_SOURCE_NOTE = "이 사이트가 저장한 야후 자료입니다. 이 종목에 52주 · 시가총액 · 공매도 비율 자료가 없으면 그 칸은 비어 있습니다.";
+export const PRICE_SOURCE_NOTE = "이 사이트가 저장한 야후 자료입니다.";
+/** 1205-02c · 받지 못한 항목을 실제로 말한다 (자료를 읽기 전에는 출처 문장만) */
+export function priceSourceText(b: { low_52w?: number | null; high_52w?: number | null; market_cap?: number | null; short_pct_float?: number | null } | null | undefined, loaded: boolean): string {
+  if (!loaded) return PRICE_SOURCE_NOTE;
+  const miss: string[] = [];
+  if (b?.low_52w == null || b?.high_52w == null) miss.push("52주 범위");
+  if (b?.market_cap == null) miss.push("시가총액");
+  if (b?.short_pct_float == null) miss.push("공매도 비율");
+  return miss.length === 0 ? PRICE_SOURCE_NOTE : `${PRICE_SOURCE_NOTE} 이 종목은 ${miss.join(" · ")} 자료를 받지 않습니다.`;
+}
 export const GENERAL_WHY_TITLE = "이 계획을 만드는 까닭";
 export const GENERAL_RISK_NOTE = "위험 확인은 바이오 종목 전용 확인(계속기업 · 증자 · 임상 · 8-K)이라 이 계획에는 해당 없습니다.";
 
@@ -419,6 +428,7 @@ export function GeneralReasonCard({ plan }: { plan: Plan }) {
 /** 바이오 자료가 없는 계획의 가격 그림 = 종목 화면과 같은 부품(QuoteDetails) · 야후 자료라 로그인한 관리자 화면에서만 읽는다 */
 export function GeneralPriceCard({ plan }: { plan: Plan }) {
   const pl = priceLines(plan);
+  const [qv, setQv] = useState<QuoteView | null>(null);
   return (
     <section aria-label="가격 흐름" data-testid="price-card" className={CARD_BOX}>
       <h3 className="text-base font-bold">가격 흐름 · 종목 화면과 같은 그림</h3>
@@ -431,13 +441,14 @@ export function GeneralPriceCard({ plan }: { plan: Plan }) {
           endpoint={`/api/v1/stock/${encodeURIComponent(plan.symbol)}/quote`}
           errorText={{ 401: "다시 로그인하면 보입니다", 404: "이 사이트 저장 목록에 없는 종목이어서 가격 자료를 모으지 않습니다" }}
           hideLiveNote
+          onLoaded={setQv}
         />
       )}
       <div className="grid grid-cols-2 gap-2" data-testid="price-lines">
         <MiniCell label="매수 감시가" value={pl.buy !== null ? pl.buy.toFixed(2) : "—"} note="계획 값" />
         <MiniCell label="손절 첫 값" value={pl.stop !== null ? pl.stop.toFixed(2) : "—"} note={pl.stopPct !== null ? stopNote(pl) : undefined} />
       </div>
-      <p className="text-xs text-muted-foreground" data-testid="price-source-note">{PRICE_SOURCE_NOTE}</p>
+      <p className="text-xs text-muted-foreground" data-testid="price-source-note">{priceSourceText(qv?.basics, !!qv)}</p>
     </section>
   );
 }

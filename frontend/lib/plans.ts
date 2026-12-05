@@ -375,6 +375,11 @@ export const ORDER_SIDE_LABEL: Record<string, string> = { BUY: "매수", SELL: "
 export const ORDER_ROLE_LABEL: Record<string, string> = { buy: "매수", sl: "손절", tp1: "1차 익절", sell: "매도" };
 export const TAG_LABEL: Record<string, string> = { regular: "정규장", emergency: "정규장 밖 비상", pre: "장 시작 전", after: "장 마감 뒤" };
 export const WS_LABEL: Record<string, string> = { connected: "연결됨", down: "끊김", none: "확인 못 함" };
+/** 1205-02c · 두 시험은 다른 것이다: 실제 주문 시험은 토스에 실제 주문이 나가고(소액 한도), 모의 시험은 주문이 나가지 않는다 */
+export const MODE_HINT: Record<string, string> = {
+  test: "뜻: 토스에 실제 주문이 나갑니다 · 소액 한도 안에서만",
+  paper: "뜻: 토스에 주문이 나가지 않고 가상으로만 처리합니다",
+};
 export const PLAN_SOURCE_LABEL: Record<string, string> = { manual: "직접 입력", adopt: "보유 인수" };
 export const VALUE_LABEL: Record<string, string> = {
   symbol: "종목", mode: "종류", budget_usd: "예산", buy_watch: "매수 감시가", buy_order: "매수 주문가", qty: "수량",
