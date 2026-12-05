@@ -97,6 +97,7 @@ function NewPlanForm() {
     if (dup) p.push(`같은 종목에 열린 계획 #${dup.id} 이 이미 있습니다.`);
     if (note.trim().length > NOTE_MAX) p.push(`메모는 ${NOTE_MAX}자까지 쓸 수 있습니다.`);
     if (kr) return p; // 국내 종목은 메모만 (가격 칸 없음)
+    if (windowEnd && close && close > windowEnd) p.push("매수 마감이 진입 창 끝보다 늦음 · 매수 마감을 같거나 이르게 넣어 주십시오.");
     if (!windowEnd) p.push("진입 창 끝을 넣어 주십시오. 비워 두면 매수 주문이 7일 뒤 만료되고 계획이 매수 대기로 남습니다.");
     if (b !== null && b <= 0) p.push("예산(달러)은 0 보다 커야 합니다.");
     if (o === null || o <= 0) p.push("매수 주문가는 0 보다 커야 합니다.");
@@ -106,7 +107,7 @@ function NewPlanForm() {
     if (t1w !== null && t1w <= 0) p.push("1차 익절 감시가는 0 보다 커야 합니다.");
     if (t1o !== null && t1o <= 0) p.push("1차 익절 주문가는 0 보다 커야 합니다.");
     return p;
-  }, [sym, dup, kr, note, windowEnd, b, o, w, qty, given.editable, t1w, t1o, vr]);
+  }, [sym, dup, kr, note, windowEnd, close, b, o, w, qty, given.editable, t1w, t1o, vr]);
 
   // 저장 전 한 줄 요약 (입력한 값 그대로 · 승인 전에는 주문 없음)
   const windowText = windowEnd ? `${md(windowEnd.slice(0, 10))} ${windowEnd.slice(11, 16)}` : null;

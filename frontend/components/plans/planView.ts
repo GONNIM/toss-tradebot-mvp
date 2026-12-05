@@ -101,10 +101,19 @@ export function noEntryWindow(p: Plan): boolean {
 /** 진입 창 끝은 있는데 매수 마감이 없는 매수 전 계획 · 실행기는 「매수 대기」에서 매수 마감 시각만 보고 매수를 취소한다 */
 export function noEntryClose(p: Plan): boolean {
   if (p.source === "adopt" || isKrSymbol(p.symbol) || !PRE_BUY_STATES.includes(p.state)) return false;
-  return !emptyVal(p.params.entry_window_end) && emptyVal(p.params.entry_close_at);
+  if (emptyVal(p.params.entry_window_end)) return false;
+  if (emptyVal(p.params.entry_close_at)) return true;
+  return closeAfterWindow(p.params.entry_close_at, p.params.entry_window_end);
 }
 
-export const NO_CLOSE_WARN = "매수 마감 없음 · 진입 창 끝이 지나도 매수 대기 주문이 취소되지 않고, 7일 뒤에야 만료됩니다.";
+/** 매수 마감이 진입 창 끝보다 늦은가 (시간대 포함 문자열 비교 · 읽지 못하면 false) */
+export function closeAfterWindow(close: unknown, windowEnd: unknown): boolean {
+  const c = Date.parse(String(close ?? ""));
+  const w = Date.parse(String(windowEnd ?? ""));
+  return Number.isFinite(c) && Number.isFinite(w) && c > w;
+}
+
+export const NO_CLOSE_WARN = "매수 마감이 없거나 진입 창 끝보다 늦습니다 · 진입 창 끝이 지나도 매수 대기 주문은 매수 마감 시각까지(없으면 7일 뒤까지) 취소되지 않습니다.";
 
 /** 단계에 맞는 안내 (초안 · 승인됨은 고치기 · 목록에서 빼기 / 매수 대기는 이 계획 정지) */
 export function windowWarnAction(state: string): string {

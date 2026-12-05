@@ -149,3 +149,11 @@ def test_s12_window_close_warning_only_before_buy_and_fix_sends_close():
     assert "(noWindow || noClose)" in d and "windowWarnAction(p.state)" in d
     assert "values.entry_close_at" in d and "!p.params.entry_close_at" in d
     assert "공매도 · 소셜 언급 · 거래량" in _src("lib/candidate-labels.ts") and "온라인 언급 열기" not in _src("lib/candidate-labels.ts")
+
+
+def test_s13_close_later_than_window_checked_and_warned():
+    n = _src("app/plans/new/page.tsx")
+    assert "매수 마감이 진입 창 끝보다 늦음" in n and "close > windowEnd" in n
+    v = _src("components/plans/planView.ts")
+    assert "closeAfterWindow" in v and "진입 창 끝보다 늦" in v
+    assert "closeAfterWindow(p.params.entry_close_at, values.entry_window_end)" in _src("app/plans/[id]/page.tsx")
