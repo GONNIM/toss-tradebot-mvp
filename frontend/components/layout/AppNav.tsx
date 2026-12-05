@@ -132,6 +132,9 @@ function tabMatches(pathname: string, tab: Tab): boolean {
   return matches(pathname, tab.href) || (tab.also ?? []).some((p) => matches(pathname, p));
 }
 
+/** 어느 묶음도 켜지지 않는 자리 (key 가 어떤 묶음과도 같지 않다) */
+const NO_GROUP: Group = { key: "__none__", label: "", href: "/", tabs: [] };
+
 /** 가장 길게 맞는 탭을 고른다 (/principles 와 /principles/screener 처럼 겹칠 때). */
 function activeTab(pathname: string): { group: Group; tab: Tab | null } {
   let best: { group: Group; tab: Tab; len: number } | null = null;
@@ -144,6 +147,8 @@ function activeTab(pathname: string): { group: Group; tab: Tab | null } {
     }
   }
   if (best) return { group: best.group, tab: best.tab };
+  // 1205-02c · 종목 화면(/stock/…)은 어느 메뉴에도 속하지 않는다 · 「오늘」이 선택된 것처럼 보이지 않게 아무것도 강조하지 않는다
+  if (pathname === "/stock" || pathname.startsWith("/stock/")) return { group: NO_GROUP, tab: null };
   // /influencer 는 서버 redirect · /biotech/docs 등 하위 화면은 위 prefix 로 잡힘
   return { group: GROUPS[0], tab: null };
 }
