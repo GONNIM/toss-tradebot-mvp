@@ -94,7 +94,7 @@ Claude Code 는 **현재 프로필의** 프로젝트 메모리만 자동으로 �
 ### 지금 남은 일 (11/19 16시대)
 | # | 우선순위 | 진행 여부 | 할 일 | 누가 | 언제 | 보실 곳·끝 기준 |
 |---|---|---|---|---|---|---|
-| 1206-01 | 1 (답 필요) | 코드 준비됨·배포 대기 (12/08까지 「1206-01 #277 승인」) | 내 계좌 1억-Sprint 와 카카오 ISA 관리 | 사용자 | 12/08 | 배포해도 되면 「1206-01 #277 승인」이라고 보내 주십시오. |
+| 1206-01 | 1 (답 필요) | 막힘 (관리자 로그인 뒤 Aside 화면 점검) | 내 계좌 1억-Sprint 와 카카오 ISA 관리 | 사용자 | 12/07 | Aside 브라우저에서 관리자 로그인 뒤 「1206-01 로그인함」을 보내 주십시오. |
 | 1025-03 | — | 완료 (10/28 · 알림 링크 열림 사용자 확인) | 엔진–알림–화면 잇기 | Claude | 끝남 | 더 하실 일 없습니다 |
 | 1026-02 | — | 완료 (10/28 08:10 outcomes 오류 없음) | 결과 계산 후속 확인 | Claude | 끝남 | 더 하실 일 없습니다 |
 | 1025-06 | — | 완료 (10/28 07:40 WEN 1981-05-27 일치) | 웬디스 코드 대조 | Claude | 끝남 | 더 하실 일 없습니다 |
@@ -291,3 +291,4 @@ Claude Code 는 **현재 프로필의** 프로젝트 메모리만 자동으로 �
 - 1103-02: (11/03 1102-06 전체 pytest 중 발견) `tests/discovery/test_watchlist_rework.py::test_news_rss_uses_weight_as_intensity` (저장 0 · 로그 matcher=200 → monkeypatch 한 2개짜리 matcher 대신 실 matcher 가 쓰인 듯 · 추정) · `::test_collect_dart_events_reads_stored_events_without_calling_dart` (재실행 중복 1) 이 main (1613d4f · 변경 전) 에서도 실패 · 11/02 전체 1794 passed 때는 통과 → 날짜·외부 상태 의존 (추정). 운영 동작 영향은 미확인. 원인 확인: ① 테스트 `_matcher` 가 `_loaded_at` 을 안 넣어 `ensure_loaded` 가 실 코스피 200 을 FDR 로 받아 덮음 (네트워크 의존) → 헬퍼에 `_loaded_at` · ② `store.upsert_signal` URL 중복 창이 벽시계 `now()-3일` 기준이라 detected_at 이 10/30 고정인 테스트가 11/03 에 창 밖 → 코드를 `detected_at - 3일` 로 (운영은 detected_at≈now 라 영향 거의 없음 · 뉴스는 발행시각 기준이 되어 일관). 전체 1797 passed · 서버 0.3.33. 질의 `2026-11-03-1103-02-01.md` Fable GO · SHA 76531ade…. 후보 (고치지 않음 · Fable 참고): `store.py:70` 이 `next_trade_date(detected_at)` 를 71행 기본값 대입보다 먼저 부름 (지금은 모든 호출이 detected_at 을 넘겨 문제 없음). 11/03 14시대 배포 (52139f3 · 0.3.33): 재시작 뒤 news_rss total_inserted=11 · 잠김 0.
 
 - 1206-01 경과 (12/06): 계획안 승인(㉠ 공격형 ㉡ Anthropic 읽기) → PR #277 구현 → 운영 요청 상한 10MB 실측으로 그림 한 장 1MB → Fable 병합 검토 조건부 GO 막음 A(현금 줄 틀린 지시) · B(토스 조회 실패 때 진척 계산) → 고침 → 다시 묻기 GO · 병합 승인 범위 head 50cd8a8 · diff SHA 36079b7d… · 14파일 · pytest 3203 통과 · CI pass · 배포 뒤 확인 7항목(질의 docs/plans/biotech/fable-bundles/2026-12-06-1206-01c-pr277.md).
+- 1206-01 배포 (12/06 14:36): 「1206-01 #277 승인」 · 직전 head 50cd8a8 · SHA 36079b7d… 같음 · 병합 c231b98 · 배포 run 47613925967 성공(05:36:53~05:42:42Z) · DEPLOY_GUARD=PROCEED · /health git_sha c231b98 · 0.3.99 · 비로그인 새 경로 11개 401(배포 직후 한 번 404 · 1분 뒤 401) · 깨진 JSON 비로그인 422(본문 검사가 로그인보다 먼저 · Fable 권고 4 · 기록만) · Aside 1차: 로그인 필요로 Sprint 칸 못 봄 · 로그인 전 화면에서 카카오 안내 칸이 사라짐(Sprint 칸 안으로 옮김 · 기록만) · 결과 docs/outputs/1206-카카오ISA-계좌관리/raw/aside-배포뒤-1차-1206.md
