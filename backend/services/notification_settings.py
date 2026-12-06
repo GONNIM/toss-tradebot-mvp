@@ -53,7 +53,7 @@ CATEGORIES: dict[str, CategoryMeta] = {
     "powderkeg_a6": CategoryMeta("화약고 후보 · 저PBR 압박", _G3, "/powderkeg", {}, "유지"),
     "powderkeg_ticket": CategoryMeta("화약고 티켓 승인", _G4, "/powderkeg", {"enabled": False}, "2주 0건 · 직접 승인한 일이라 알림 불필요"),
     "powderkeg_reeval": CategoryMeta("화약고 12개월 재평가", _G4, "/powderkeg", {}, "유지"),
-    "vip": CategoryMeta("VIP 감시", _G5, "/vip", {"resend_minutes": 10080}, "같은 종목·같은 사건은 7일에 한 번"),
+    "vip": CategoryMeta("VIP 감시", _G5, "/account?view=toss#vip-watch", {"resend_minutes": 10080}, "같은 종목·같은 사건은 7일에 한 번"),
     "activist_strong": CategoryMeta("행동주의 · 강한 신호", _G6, "/activist-radar", {}, "STRONG 이상 · 유지"),
     "activist_info": CategoryMeta("행동주의 · 참고 신호", _G6, "/activist-radar", {"enabled": False}, "WATCH·NOTE 는 화면에서 확인"),
     "discovery_sector": CategoryMeta("섹터 리더", _G7, "/sector-leaders", {}, "유지"),

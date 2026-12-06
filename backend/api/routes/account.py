@@ -114,6 +114,28 @@ async def get_vip_tabs():
     return {"ok": True, "fetched_at": fetched_at, **out}
 
 
+@router.get("/loss", dependencies=[Depends(require_sniper_token)])
+async def get_loss_tab():
+    """1206-01 ㉡ ① · 손실 종목 탭 — 토스 보유 조회 1번 + DB (ISA 는 최신 캡처). 금액은 싣지 않는다."""
+    from backend.services import loss_tab
+
+    fetched_at = datetime.now(timezone.utc)
+    now_kst = fetched_at.astimezone(real_holdings.KST).replace(tzinfo=None)
+    try:
+        from backend.execution.brokers.toss_client import get_toss_client
+
+        client = get_toss_client()
+        raw = await asyncio.to_thread(client.holdings)
+        rate = (await asyncio.to_thread(fx.usd_krw, client)).rate
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("[account/loss] 토스 보유 조회 실패: %s", type(exc).__name__)
+        return {"ok": False, "error_reason": VIP_TOSS_ERROR, "fetched_at": fetched_at, "items": []}
+    rows = real_holdings.parse_items(raw)
+    async with get_session() as session:
+        out = await loss_tab.build_response(session, rows, rate, fetched_at, now_kst)
+    return {"ok": True, "fetched_at": fetched_at, **out}
+
+
 @router.patch("/swing/{market}/{ticker}", dependencies=[Depends(require_sniper_token)])
 async def patch_swing_horizon(
     body: SwingHorizonBody,

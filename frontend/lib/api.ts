@@ -1,5 +1,6 @@
 import type { BrokerLinkInfo } from "@/lib/broker-link";
 import type { SwingResponse } from "@/lib/holdings-swing";
+import type { LossResponse } from "@/lib/loss-tab";
 import type { VipTabsResponse } from "@/lib/vip-tabs";
 export type { BrokerLinkInfo } from "@/lib/broker-link";
 /**
@@ -1078,6 +1079,8 @@ export const api = {
     swing: () => getWithSession<SwingResponse>(`/account/swing`),
     // 1110-02 · VIP 적자 종목 탭 (토스 보유 조회 1번 + DB)
     vip: () => getWithSession<VipTabsResponse>(`/account/vip`),
+    // 1206-01 ㉡ ① · 손실 종목 탭 (토스 + ISA 캡처 · 금액 없음)
+    loss: () => getWithSession<LossResponse>(`/account/loss`),
     // 3단계 · 본문 {horizon, deadline?, memo?} — 보내지 않은 칸은 그대로 · deadline null = 기본값 · memo "" = 지움
     setHorizon: (
       market: string,

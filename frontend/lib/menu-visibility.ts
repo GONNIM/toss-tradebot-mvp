@@ -122,7 +122,7 @@ export const RECOMMENDED_HIDE_KEYS = [
  * 옛 주소와 정확히 같을 때만 쓴다 (메뉴 key 로 찾으면 /principles/gate-history 처럼 합치지 않은 화면에 틀린 안내가 붙는다).
  */
 export const MERGED_INTO: Record<string, { href: string; label: string }> = {
-  "/vip": { href: "/account?view=vip", label: "내 계좌 › VIP 감시 탭" },
+  "/vip": { href: "/account?view=loss", label: "내 계좌 › 손실 종목 탭" },
   "/logs": { href: "/journal?view=logs", label: "기록 › 판단 기록 화면의 실행 로그 탭" },
   "/lab/moonshot": { href: "/lab/crazy?view=moonshot", label: "후보 › Crazy 화면의 Moonshot 탭" },
   "/influencer/serenity/backtest": { href: "/influencer/serenity?view=backtest", label: "Serenity 화면의 백테스트 탭" },

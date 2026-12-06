@@ -198,7 +198,7 @@ def test_heading_merged_tabs_hide_original_h1_only_inside_tabs():
     assert tabs.index('<h1 className="sr-only">') < tabs.index('className="[&_h1]:hidden"')
     assert "cur === 0 ?" in tabs                                          # 첫 탭(받는 화면 자신)은 그대로
     # 옛 주소로 바로 열면 옛 제목 그대로 (옛 화면 파일에는 숨기는 코드가 없다)
-    for rel in ("app/vip/page.tsx", "app/logs/page.tsx", "app/rulebook/page.tsx", "app/lab/moonshot/page.tsx"):
+    for rel in ("app/logs/page.tsx", "app/rulebook/page.tsx", "app/lab/moonshot/page.tsx"):
         src = _read("frontend/" + rel)
         assert "<h1" in src and "_h1]:hidden" not in src
 

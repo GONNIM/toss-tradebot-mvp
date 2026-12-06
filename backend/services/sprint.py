@@ -339,6 +339,8 @@ def compute_summary(*, cfg: dict, toss_items: Optional[list[dict]], toss_as_of: 
         "isa_room": isa_year_status(isa_snapshot, today),
         "isa_lock": isa_lock_status(isa_snapshot, today),
         "weights": weights, "rules": rules,
+        # 1206-01 ㉡ ① · 주간 점검용 손실 종목 수 (토스 + ISA · 개수만 · 금액 없음)
+        "loss_count": sum(1 for p in positions if p.get("pnl_pct") is not None and p["pnl_pct"] < 0),
         "advice": (build_advice(weights, cfg["target_weights"], has_unclassified) if toss_ok
                    else {**build_advice([], {}, False), "extra": [TOSS_FAIL_NOTE]}),
         "unclassified": sorted({p["name"] for p in positions if classify(p["name"], mapping)[0] == UNCLASSIFIED}),
@@ -541,6 +543,8 @@ def weekly_message(summary: dict) -> tuple[str, str, list[str]]:
         cash_note = "" if summary["accounts"]["toss"].get("cash_ok") else " · 토스 현금 제외"
         lines = [f"진척 {pct:.1f}% (추정 · 보장 아님 · 토스 보유 + 토스 주문 가능 현금 + ISA 캡처 합계 기준{cash_note})"]
     lines.append("경보: " + (" · ".join(alerts) if alerts else "없음"))
+    if summary["accounts"]["toss"]["ok"]:   # 1206-01 ㉡ ① · 개수만 (금액 없음)
+        lines.append(f"손실 종목 {summary.get('loss_count', 0)}개 · 규칙 위반 {len(summary['rules']['violations'])}건")
     return title, "\n".join(lines), alerts
 
 

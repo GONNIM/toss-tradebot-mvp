@@ -79,7 +79,7 @@ export const GROUPS: Group[] = [
     // 2단계 (10/29) · 옛 /dashboard·/positions 는 /account 로 합침 (next.config redirect)
     tabs: [
       { href: "/account", label: "계좌" },
-      { href: "/vip", label: "VIP 감시" },
+      { href: "/vip", label: "손실 종목" },
     ],
   },
   {
