@@ -28,6 +28,7 @@ export interface SprintSummary {
     toss: { total: number | null; sum: number | null; cash: number | null; cash_ok: boolean; cash_note: string | null; as_of: string | null; ok: boolean };
     isa: { total: number | null; as_of: string | null; snapshot_id: number | null; age_days: number | null; stale: boolean };
   };
+  isa_holdings: { name: string; qty: number | null; avg_price: number | null; value: number | null; pnl: number | null; bucket: string }[];
   isa_room: { state: "none" | "ok" | "stale_year"; text: string; detail?: string; captured_on?: string; paid_room?: number; paid_total?: number; limit_total?: number };
   isa_lock: { state: "none" | "ok"; text: string; note?: string; days_left?: number; lock_end?: string };
   weights: Weight[];

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 1206-01 · 내 계좌 · 1억-Sprint (계좌 탭 맨 위 · 로그인 전용).
+ * 1206-01 · 내 계좌 · 1억-Sprint (1억 모으기 · 카카오 ISA 탭 · 로그인 전용).
  * 토스 보유(실시간 조회) + 카카오페이증권 ISA(앱 캡처 스냅샷) 를 모아 진척 · 예상 도달 · 묶음 비중 · 규칙 위반 · 권고를 보인다.
  * 사이트는 주문을 넣지 않는다 · 권고 칸에 주문 단추가 없다. 계산 칸마다 식 · 가정 · 기준 시각과 「추정 · 보장 아님」을 붙인다.
  */
@@ -258,25 +258,93 @@ function RecentCaptures() {
   );
 }
 
-export function SprintPanel({ isAdmin }: { isAdmin: boolean }) {
-  const qc = useQueryClient();
-  const q = useQuery<SprintSummary>({ queryKey: ["account", "sprint", "summary"], queryFn: sprintApi.summary, enabled: isAdmin, retry: false });
-  if (!isAdmin) return null;
+/** 1206-01 · 세 탭(1억 모으기 · 토스 · ISA)이 같은 조회 열쇠 하나를 쓴다 — 토스 조회 횟수를 늘리지 않는다. */
+export function useSprintSummary(isAdmin: boolean) {
+  return useQuery<SprintSummary>({ queryKey: ["account", "sprint", "summary"], queryFn: sprintApi.summary, enabled: isAdmin, retry: false });
+}
+
+function Status({ q }: { q: { isLoading: boolean; error: unknown } }) {
+  return (
+    <>
+      {q.isLoading && <p className="text-sm text-muted-foreground">불러오는 중…</p>}
+      {q.error != null && <p className="text-sm text-muted-foreground">불러오지 못했습니다. 로그인이 풀렸거나 서버 오류일 수 있습니다.</p>}
+    </>
+  );
+}
+
+/** 1억 모으기 탭 — 진척 · 계좌별 자산 · 묶음 비중(두 계좌 합) · 묶음 고르기 · 권고. 비로그인은 안내 한 줄. */
+export function SprintOverview({ isAdmin }: { isAdmin: boolean }) {
+  const q = useSprintSummary(isAdmin);
+  if (!isAdmin) return <p className="text-sm text-muted-foreground">로그인하면 1억 모으기 · 계좌별 화면이 보입니다.</p>;
   return (
     <section className="space-y-3 rounded-lg border border-border bg-card p-4" aria-label="1억 모으기">
       <div>
         <h2 className="text-base font-semibold">1억 모으기</h2>
         <p className="text-xs text-muted-foreground">토스증권과 카카오페이증권 ISA 를 한 곳에 모아 봅니다. 모든 계산은 추정이며 보장이 아닙니다. 나만 보는 화면입니다.</p>
       </div>
-      {q.isLoading && <p className="text-sm text-muted-foreground">불러오는 중…</p>}
-      {q.error && <p className="text-sm text-muted-foreground">불러오지 못했습니다. 로그인이 풀렸거나 서버 오류일 수 있습니다.</p>}
+      <Status q={q} />
       {q.data && (
         <>
           <Progress s={q.data} />
           <Accounts s={q.data} />
-          <IsaCards s={q.data} />
           <Portfolio s={q.data} names={q.data.unclassified} />
           <Advice s={q.data} />
+        </>
+      )}
+    </section>
+  );
+}
+
+function IsaHoldings({ s }: { s: SprintSummary }) {
+  const rows = s.isa_holdings ?? [];
+  return (
+    <Box title="ISA 보유 종목 (최신 캡처)">
+      {rows.length === 0 ? <p className="text-sm text-muted-foreground">캡처한 종목이 없습니다. 아래에서 앱 화면을 올려 주십시오.</p> : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[34rem] text-sm tabular-nums">
+            <thead>
+              <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                <th className="p-2">종목</th>
+                <th className="p-2 text-right">수량</th>
+                <th className="p-2 text-right">평균가</th>
+                <th className="p-2 text-right">평가금액</th>
+                <th className="p-2 text-right">손익</th>
+                <th className="p-2">묶음</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((h, i) => (
+                <tr key={`${h.name}-${i}`} className="border-b border-border align-top last:border-0">
+                  <td className="p-2 font-sans font-medium">{h.name}</td>
+                  <td className="p-2 text-right">{h.qty === null ? "—" : h.qty.toLocaleString("ko-KR")}</td>
+                  <td className="p-2 text-right">{h.avg_price === null ? "—" : won(h.avg_price)}</td>
+                  <td className="p-2 text-right">{h.value === null ? "—" : won(h.value)}</td>
+                  <td className={`p-2 text-right ${h.pnl === null || h.pnl === 0 ? "text-muted-foreground" : h.pnl > 0 ? "text-up" : "text-down"}`}>{h.pnl === null ? "—" : won(h.pnl)}</td>
+                  <td className="p-2 font-sans">{h.bucket}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="text-xs text-muted-foreground">앱 캡처 기준 · 기준 시각 {s.accounts.isa.as_of ?? "—"}{s.accounts.isa.age_days !== null ? ` · ${s.accounts.isa.age_days}일 전` : ""} · 실시간 값이 아닙니다 · 추정 · 보장 아님</p>
+    </Box>
+  );
+}
+
+/** 카카오 ISA 탭 — 더 넣을 돈 · 의무 기간 · 보유 종목 표 · 캡처 올리기 · 최근 캡처. */
+export function IsaPanel({ isAdmin }: { isAdmin: boolean }) {
+  const qc = useQueryClient();
+  const q = useSprintSummary(isAdmin);
+  if (!isAdmin) return <p className="text-sm text-muted-foreground">로그인하면 1억 모으기 · 계좌별 화면이 보입니다.</p>;
+  return (
+    <section className="space-y-3 rounded-lg border border-border bg-card p-4" aria-label="카카오페이증권 ISA">
+      <h2 className="text-base font-semibold">카카오페이증권 ISA</h2>
+      <Status q={q} />
+      {q.data && (
+        <>
+          <IsaCards s={q.data} />
+          <IsaHoldings s={q.data} />
         </>
       )}
       <Box title="ISA 캡처 올리기">

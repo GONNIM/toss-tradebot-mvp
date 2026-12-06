@@ -18,7 +18,7 @@ import { AdminSessionBar } from "@/components/admin/AdminSessionBar";
 import { usdPnlText /* , wonConvertText */ } from "@/lib/holdings-swing";
 import { HoldingSwing } from "@/components/account/HoldingSwing";
 import { PositionPlans } from "@/components/account/PositionPlans";
-import { SprintPanel } from "@/components/account/SprintPanel";
+import { IsaPanel, SprintOverview } from "@/components/account/SprintPanel";
 import { TossSummary } from "@/components/account/TossSummary";
 import { BROKER_LABEL, SEARCH_LABEL, TOSS_ACCOUNT, TOSS_HOME, friendlyError } from "@/lib/broker-link";
 import { fxLabel, heldLabel, peakLabel, pctText, pnlTone, priceText, wonText } from "@/lib/holdings-display";
@@ -224,7 +224,9 @@ function CodeTable({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
-function AccountMain() {
+// 1206-01 · 탭마다 제목 · 관리자 로그인 줄 · 로그인 상태를 따로 둔다 (한 번에 한 탭만 그려지므로 줄이 겹치지 않음).
+// 세 탭(1억 모으기 · 토스 · ISA)은 같은 조회 열쇠 ["account","sprint","summary"] 를 쓴다 (SprintPanel.useSprintSummary).
+function AccountShell({ children }: { children: (isAdmin: boolean) => React.ReactNode }) {
   const [isAdmin, setIsAdmin] = useState(false);
   const qc = useQueryClient();
   return (
@@ -240,31 +242,49 @@ function AccountMain() {
           qc.invalidateQueries({ queryKey: ["account"] });
         }}
       />
-      {/* 1206-01 · 1억-Sprint (로그인 전용) · 옛 「카카오페이증권」 안내 한 줄은 캡처 올리기 단추 옆으로 옮김 */}
-      <SprintPanel isAdmin={isAdmin} />
-      <Card title="토스증권">
-        <div className="flex flex-wrap gap-2">
-          <a href={TOSS_ACCOUNT} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted">
-            토스증권 내 계좌 열기 ↗
-          </a>
-          <a href={TOSS_HOME} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted">
-            토스증권 첫 화면 ↗
-          </a>
-        </div>
-        <TossSummary isAdmin={isAdmin} />
-        <HoldingsTable isAdmin={isAdmin} />
-      </Card>
-      <PositionPlans isAdmin={isAdmin} />
-      <Card title="실주문 안전">
-        <SafetyLine />
-      </Card>
-      <Card title="미국 종목 토스 주소 확인">
-        <p className="text-xs text-muted-foreground">
-          토스증권은 미국 종목을 자체 코드로 엽니다. 「후보 주소 열어 보기」로 맞는 종목이 열리는지 보고 「확인함」을 누르십시오. 다르면 토스증권에서 그 종목을 열고 주소창 주소를 붙여 넣으십시오. 확인한 종목만 「토스증권에서 열기」로 주문 화면이 바로 열립니다.
-        </p>
-        <CodeTable isAdmin={isAdmin} />
-      </Card>
+      {children(isAdmin)}
     </div>
+  );
+}
+
+function SprintTab() {
+  return <AccountShell>{(isAdmin) => <SprintOverview isAdmin={isAdmin} />}</AccountShell>;
+}
+
+function IsaTab() {
+  return <AccountShell>{(isAdmin) => <IsaPanel isAdmin={isAdmin} />}</AccountShell>;
+}
+
+function TossTab() {
+  return (
+    <AccountShell>
+      {(isAdmin) => (
+        <>
+          <Card title="토스증권">
+            <div className="flex flex-wrap gap-2">
+              <a href={TOSS_ACCOUNT} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted">
+                토스증권 내 계좌 열기 ↗
+              </a>
+              <a href={TOSS_HOME} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted">
+                토스증권 첫 화면 ↗
+              </a>
+            </div>
+            <TossSummary isAdmin={isAdmin} />
+            <HoldingsTable isAdmin={isAdmin} />
+          </Card>
+          <PositionPlans isAdmin={isAdmin} />
+          <Card title="실주문 안전">
+            <SafetyLine />
+          </Card>
+          <Card title="미국 종목 토스 주소 확인">
+            <p className="text-xs text-muted-foreground">
+              토스증권은 미국 종목을 자체 코드로 엽니다. 「후보 주소 열어 보기」로 맞는 종목이 열리는지 보고 「확인함」을 누르십시오. 다르면 토스증권에서 그 종목을 열고 주소창 주소를 붙여 넣으십시오. 확인한 종목만 「토스증권에서 열기」로 주문 화면이 바로 열립니다.
+            </p>
+            <CodeTable isAdmin={isAdmin} />
+          </Card>
+        </>
+      )}
+    </AccountShell>
   );
 }
 
@@ -277,7 +297,9 @@ export default function AccountPage() {
     <MergedTabs
       label="내 계좌 화면"
       tabs={[
-        { key: "account", label: "계좌", render: () => <AccountMain /> },
+        { key: "account", label: "1억 모으기", render: () => <SprintTab /> },
+        { key: "toss", label: "토스증권", render: () => <TossTab /> },
+        { key: "isa", label: "카카오 ISA", render: () => <IsaTab /> },
         { key: "vip", label: "VIP 감시", render: () => <VipTab /> },
       ]}
     />

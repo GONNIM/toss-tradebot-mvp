@@ -562,3 +562,19 @@ def test_weekly_message_uses_new_formula_and_flags_cash_excluded_without_amounts
     assert "토스 현금 제외" in bad_body
     for b in (ok_body, bad_body):
         assert "250,000" not in b and "600,000" not in b and "250000" not in b
+
+
+def test_summary_returns_isa_holding_rows_with_bucket():
+    """1206-01 · ISA 탭 종목 표 — 지어낸 값만. 줄 필드와 묶음(표에 있으면 그 묶음 · 없으면 미분류)."""
+    hs = [{"name": "가짜지수A", "qty": 10.0, "avg_price": 1000.0, "value": 11_000.0, "pnl": 1_000.0, "bucket": None},
+          {"name": "가짜없음B", "qty": 2.0, "avg_price": 500.0, "value": 900.0, "pnl": -100.0, "bucket": "미분류"}]
+    s = sprint.compute_summary(cfg=CFG, toss_items=[{"name": "가짜토스A", "value": 600_000.0, "pnl_pct": 5.0}],
+                               toss_as_of=datetime(2026, 12, 6, 20, 0), isa_snapshot=_snap(datetime(2026, 11, 1)),
+                               isa_holdings=hs, mapping=MAP, today=date(2026, 12, 6), toss_cash=None)
+    rows = s["isa_holdings"]
+    assert [r["name"] for r in rows] == ["가짜지수A", "가짜없음B"]
+    assert set(rows[0]) == {"name", "qty", "avg_price", "value", "pnl", "bucket"}
+    assert rows[0]["value"] == 11_000.0 and rows[1]["pnl"] == -100.0 and rows[1]["bucket"] == "미분류"
+    none = sprint.compute_summary(cfg=CFG, toss_items=None, toss_as_of=None, isa_snapshot=None, isa_holdings=[],
+                                  mapping=MAP, today=date(2026, 12, 6))
+    assert none["isa_holdings"] == []

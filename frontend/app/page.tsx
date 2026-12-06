@@ -127,7 +127,7 @@ function alertFact(a: TodayHoldingAlert, nearPct: number): string {
 function AlertsCard({ d }: { d: TodayResponse }) {
   const rows = d.holding_alerts;
   return (
-    <Card title="보유 경보" link={d.is_admin ? { href: "/account#plan", text: "청산 계획 보기" } : undefined}>
+    <Card title="보유 경보" link={d.is_admin ? { href: "/account?view=toss#plan", text: "청산 계획 보기" } : undefined}>
       {!d.is_admin || rows == null ? (
         <p className="text-sm text-muted-foreground">{LOCKED}</p>
       ) : rows.length === 0 ? (
