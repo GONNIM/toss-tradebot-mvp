@@ -537,3 +537,28 @@ def test_weights_and_rules_denominator_excludes_cash_but_total_includes_it():
     assert b["total"] == a["total"] + 5_000_000.0                       # 진척 합계에는 현금이 들어간다
     assert b["weights"] == a["weights"] and b["rules"] == a["rules"]     # 비중 · 규칙은 현금과 무관
     assert b["advice"] == a["advice"]
+
+
+def test_toss_account_line_parts_add_up_to_progress_total():
+    kw = dict(cfg=CFG, toss_items=[{"name": "가짜토스A", "value": 600_000.0, "pnl_pct": 5.0}],
+              toss_as_of=datetime(2026, 12, 6, 20, 0), isa_snapshot=_snap(datetime(2026, 11, 1)), isa_holdings=[],
+              mapping=MAP, today=date(2026, 12, 6))
+    ok = sprint.compute_summary(**kw, toss_cash=250_000.0)
+    t = ok["accounts"]["toss"]
+    assert t["total"] == 600_000.0 and t["cash"] == 250_000.0 and t["sum"] == 850_000.0
+    assert t["sum"] + ok["accounts"]["isa"]["total"] == ok["total"]       # 토스 합 + ISA = 진척 합계
+    bad = sprint.compute_summary(**kw, toss_cash=None)
+    assert bad["accounts"]["toss"]["sum"] == 600_000.0 and bad["accounts"]["toss"]["cash_ok"] is False
+    assert bad["accounts"]["toss"]["sum"] + bad["accounts"]["isa"]["total"] == bad["total"]
+
+
+def test_weekly_message_uses_new_formula_and_flags_cash_excluded_without_amounts():
+    base = dict(cfg=CFG, toss_items=[{"name": "가짜토스A", "value": 600_000.0, "pnl_pct": 5.0}],
+                toss_as_of=datetime(2026, 12, 6, 20, 0), isa_snapshot=_snap(datetime(2026, 11, 1)), isa_holdings=[],
+                mapping=MAP, today=date(2026, 12, 6))
+    _, ok_body, _ = sprint.weekly_message(sprint.compute_summary(**base, toss_cash=250_000.0))
+    _, bad_body, _ = sprint.weekly_message(sprint.compute_summary(**base, toss_cash=None))
+    assert "토스 보유 + 토스 주문 가능 현금 + ISA 캡처" in ok_body and "토스 현금 제외" not in ok_body
+    assert "토스 현금 제외" in bad_body
+    for b in (ok_body, bad_body):
+        assert "250,000" not in b and "600,000" not in b and "250000" not in b

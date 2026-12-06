@@ -25,7 +25,7 @@ export interface SprintSummary {
   projection: ProjectionRow[];
   partial: boolean; partial_note: string | null;
   accounts: {
-    toss: { total: number | null; cash: number | null; cash_ok: boolean; cash_note: string | null; as_of: string | null; ok: boolean };
+    toss: { total: number | null; sum: number | null; cash: number | null; cash_ok: boolean; cash_note: string | null; as_of: string | null; ok: boolean };
     isa: { total: number | null; as_of: string | null; snapshot_id: number | null; age_days: number | null; stale: boolean };
   };
   isa_room: { state: "none" | "ok" | "stale_year"; text: string; detail?: string; captured_on?: string; paid_room?: number; paid_total?: number; limit_total?: number };

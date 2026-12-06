@@ -188,6 +188,7 @@ export function SprintUpload({ onSaved }: { onSaved: () => void }) {
                     <input type="radio" className="h-5 w-5" name={`mode-${s.id}`} checked={s.mode === "none"}
                       onChange={() => setShots((a) => a.map((x) => (x.id === s.id ? { ...x, mode: "none", rects: [] } : x)))} />
                     이 그림에는 계좌번호가 없습니다
+                    <span className="text-xs text-muted-foreground">(카카오 ISA 관리 화면은 위쪽에 계좌번호 줄이 있습니다)</span>
                   </label>
                   <label className="flex min-h-[44px] items-center gap-2 text-sm">
                     <input type="radio" className="h-5 w-5" name={`mode-${s.id}`} checked={s.mode === "masked"}

@@ -324,7 +324,8 @@ def compute_summary(*, cfg: dict, toss_items: Optional[list[dict]], toss_as_of: 
         "partial_note": None if toss_ok else TOSS_FAIL_NOTE,
         "projection": build_projection(total, monthly, goal, list(cfg["rates_pct"]), today, basis) if toss_ok else [],
         "accounts": {
-            "toss": {"total": toss_total, "cash": toss_cash, "cash_ok": cash_ok,
+            "toss": {"total": toss_total, "sum": (toss_total + toss_cash) if (toss_total is not None and cash_ok) else toss_total,
+                     "cash": toss_cash, "cash_ok": cash_ok,
                      "cash_note": None if (cash_ok or not toss_ok) else TOSS_CASH_FAIL_NOTE, "as_of": toss_as_of.strftime("%Y-%m-%d %H:%M") if toss_as_of else None,
                      "ok": toss_items is not None},
             "isa": {"total": isa_total, "as_of": isa_snapshot["captured_at"].strftime("%Y-%m-%d %H:%M") if isa_snapshot else None,
@@ -533,7 +534,8 @@ def weekly_message(summary: dict) -> tuple[str, str, list[str]]:
     if pct is None or not summary["accounts"]["toss"]["ok"]:   # 토스 조회 실패 · 불완전한 합계의 진척 %를 보내지 않는다
         lines = ["진척 계산 보류 (토스 보유 조회 실패)"]
     else:
-        lines = [f"진척 {pct:.1f}% (추정 · 보장 아님 · 토스 보유와 ISA 캡처 합계 기준)"]
+        cash_note = "" if summary["accounts"]["toss"].get("cash_ok") else " · 토스 현금 제외"
+        lines = [f"진척 {pct:.1f}% (추정 · 보장 아님 · 토스 보유 + 토스 주문 가능 현금 + ISA 캡처 합계 기준{cash_note})"]
     lines.append("경보: " + (" · ".join(alerts) if alerts else "없음"))
     return title, "\n".join(lines), alerts
 

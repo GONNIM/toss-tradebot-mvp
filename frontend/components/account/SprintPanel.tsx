@@ -87,9 +87,9 @@ function Accounts({ s }: { s: SprintSummary }) {
     <Box title="계좌별 자산">
       <ul className="space-y-1 text-sm">
         <li>
-          <span className="font-medium">토스증권</span> · <span className="tabular-nums">{a.toss.ok ? won(a.toss.total) : "조회 실패"}</span>
+          <span className="font-medium">토스증권</span> · <span className="tabular-nums">{a.toss.ok ? won(a.toss.sum) : "조회 실패"}</span>
           <span className="block text-xs text-muted-foreground">
-            토스 = 보유 평가 + 주문 가능 현금{a.toss.cash_ok ? ` (현금 ${won(a.toss.cash)})` : ""} · 원화 환산(달러는 참고 환율) · 기준 시각 {a.toss.as_of ?? "—"} · 추정 · 보장 아님
+            {a.toss.ok ? (a.toss.cash_ok ? `보유 평가 ${won(a.toss.total)} · 주문 가능 현금 ${won(a.toss.cash)} · 합 ${won(a.toss.sum)}` : `보유 평가만 ${won(a.toss.total)} · 토스 현금 제외`) : "토스 = 보유 평가 + 주문 가능 현금"} · 원화 환산(달러는 참고 환율) · 기준 시각 {a.toss.as_of ?? "—"} · 추정 · 보장 아님
           </span>
           {a.toss.ok && !a.toss.cash_ok && <span className="block text-xs text-warn">{a.toss.cash_note ?? "토스 현금 제외"}</span>}
         </li>
