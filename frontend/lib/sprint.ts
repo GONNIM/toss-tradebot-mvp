@@ -99,7 +99,7 @@ export function monthsText(months: number | null, date: string | null): string {
 
 export interface Rect { x: number; y: number; w: number; h: number }
 export const MAX_SIDE = 1600;
-export const MAX_BYTES = 4 * 1024 * 1024;
+export const MAX_BYTES = 1 * 1024 * 1024; // 운영 요청 상한 10MB · 6장 base64 ≈ 8MB
 /** 맨 위 띠 기본 가림 비율 (앱 화면 맨 위에 계좌번호가 있는 경우가 많다 · 사용자가 끌어서 더 가릴 수 있음) */
 export const TOP_BAND = 0.14;
 
@@ -110,14 +110,14 @@ export function paintMasked(ctx: CanvasRenderingContext2D, img: CanvasImageSourc
   for (const r of rects) ctx.fillRect(r.x, r.y, r.w, r.h);
 }
 
-/** 가린 그림을 다시 그려 JPEG base64 로 만든다 (4MB 를 넘으면 화질을 낮춤). 계좌번호 영역은 픽셀 자체가 검게 칠해진 상태. */
+/** 가린 그림을 다시 그려 JPEG base64 로 만든다 (1MB 를 넘으면 화질을 낮춤). 계좌번호 영역은 픽셀 자체가 검게 칠해진 상태. */
 export function exportMasked(img: CanvasImageSource, w: number, h: number, rects: Rect[]): { media_type: string; data: string } | null {
   const c = document.createElement("canvas");
   c.width = w; c.height = h;
   const ctx = c.getContext("2d");
   if (!ctx) return null;
   paintMasked(ctx, img, w, h, rects);
-  for (const q of [0.85, 0.7, 0.55, 0.4]) {
+  for (const q of [0.85, 0.7, 0.55, 0.4, 0.3]) {
     const url = c.toDataURL("image/jpeg", q);
     const data = url.slice(url.indexOf(",") + 1);
     if (data.length * 0.75 <= MAX_BYTES) return { media_type: "image/jpeg", data };

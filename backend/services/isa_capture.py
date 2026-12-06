@@ -5,7 +5,7 @@
   실패 · 키 없음이면 「읽지 못함」으로 끝낸다. 읽은 결과도 다른 곳으로 보내지 않는다.
 - 이미지 · 모델 응답 원문 · 금액을 로그에 쓰지 않는다 (예외 종류 이름만). 디스크에도 쓰지 않는다 (메모리에서만 · 요청이 끝나면 버려짐).
 - 모델에는 계좌번호를 옮겨 적지 말라고 지시하고, 응답 글자 칸에 계좌번호 모양이 있으면 그 값을 버린다.
-- 시간 제한 120초 · 한 번 6장 · 장당 4MB · 하루 10번 (하루 횟수는 sprint.reserve_read 가 서버 DB 로 센다).
+- 시간 제한 120초 · 한 번 6장 · 장당 1MB · 하루 10번 (운영 웹 서버 요청 상한 10MB 안 · 6장 base64 약 8MB) (하루 횟수는 sprint.reserve_read 가 서버 DB 로 센다).
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from backend.services.llm import DEFAULT_ANTHROPIC_MODEL  # 상수만 · 클라�
 logger = logging.getLogger(__name__)
 
 MAX_IMAGES = 6
-MAX_IMAGE_BYTES = 4 * 1024 * 1024
+MAX_IMAGE_BYTES = 1 * 1024 * 1024  # 운영 nginx 요청 상한 10MB(12/06 실측 9,900KB 통과 · 10,300KB 413) · 6장 × base64 1.33 ≈ 8MB
 DAILY_READ_LIMIT = 10
 READ_TIMEOUT_SEC = 120.0
 ALLOWED_MEDIA = ("image/jpeg", "image/png", "image/webp")
@@ -67,7 +67,7 @@ def decode_images(images: list[dict]) -> list[dict]:
         except (binascii.Error, ValueError):
             raise CaptureError("그림을 해석하지 못했습니다.") from None
         if not raw or len(raw) > MAX_IMAGE_BYTES:
-            raise CaptureError("그림 한 장은 4MB 이하여야 합니다.")
+            raise CaptureError("그림 한 장은 1MB 이하여야 합니다.")
         blocks.append({"type": "image", "source": {"type": "base64", "media_type": media, "data": data}})
     return blocks
 

@@ -22,7 +22,7 @@ _AUTH = [Depends(require_sniper_token)]
 
 class CaptureImage(BaseModel):
     media_type: str
-    data: str = Field(max_length=int(isa_capture.MAX_IMAGE_BYTES * 4 / 3) + 16)  # base64 길이 상한 (4MB 원본)
+    data: str = Field(max_length=int(isa_capture.MAX_IMAGE_BYTES * 4 / 3) + 16)  # base64 길이 상한 (1MB 원본)
     masked: bool  # 브라우저에서 계좌번호 영역을 지웠다고 확인한 그림만
 
 
