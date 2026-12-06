@@ -48,7 +48,7 @@ export function PositionPlans({ isAdmin }: { isAdmin: boolean }) {
     retry: false,
   });
 
-  // 옛 /positions 는 /account#plan 으로 온다 · 카드와 위쪽 요약·보유 표는 로그인·조회 뒤에 그려지므로
+  // 옛 /positions 는 /account?view=toss#plan (토스 탭) 으로 온다 · 카드와 위쪽 요약·보유 표는 로그인·조회 뒤에 그려지므로
   // 이 화면 조회가 모두 끝난 다음 한 번만 이 칸으로 내린다 (Fable 1022-10-05 답 4 ·
   // 카드만 기다리면 늦게 그려진 위쪽 표에 밀려 칸이 화면 아래로 내려감)
   const accountFetching = useIsFetching({ queryKey: ["account"] });

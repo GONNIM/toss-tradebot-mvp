@@ -332,6 +332,10 @@ def compute_summary(*, cfg: dict, toss_items: Optional[list[dict]], toss_as_of: 
                     "snapshot_id": isa_snapshot["id"] if isa_snapshot else None, "age_days": cap_age,
                     "stale": cap_age is not None and cap_age > STALE_CAPTURE_DAYS},
         },
+        # 1206-01 · ISA 탭 종목 표 — 최신 캡처 종목 줄 그대로 (DB 변경 없음 · 캡처 기준 시각은 accounts.isa.as_of)
+        "isa_holdings": [{"name": h["name"], "qty": h.get("qty"), "avg_price": h.get("avg_price"), "value": h.get("value"),
+                          "pnl": h.get("pnl"), "bucket": h.get("bucket") or classify(h["name"], mapping)[0]}
+                         for h in isa_holdings],
         "isa_room": isa_year_status(isa_snapshot, today),
         "isa_lock": isa_lock_status(isa_snapshot, today),
         "weights": weights, "rules": rules,
