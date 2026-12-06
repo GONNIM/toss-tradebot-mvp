@@ -295,7 +295,8 @@ def compute_summary(*, cfg: dict, toss_items: Optional[list[dict]], toss_as_of: 
         pl = (h["pnl"] / cost * 100) if (h.get("pnl") is not None and cost > 0) else None
         positions.append({"name": h["name"], "value": h["value"], "pnl_pct": pl, "source": "isa"})
     cash_ok = toss_cash is not None
-    total = (toss_total or 0.0) + (toss_cash or 0.0) + (isa_total or 0.0)
+    holdings_total = (toss_total or 0.0) + (isa_total or 0.0)   # 비중 · 규칙의 분모 (현금 제외)
+    total = holdings_total + (toss_cash or 0.0)                  # 진척 · 도달 합계 (토스 현금 포함)
     goal = float(cfg["goal_amount"])
     monthly = float(cfg["monthly_plan"])
     toss_ok = toss_items is not None
@@ -303,8 +304,8 @@ def compute_summary(*, cfg: dict, toss_items: Optional[list[dict]], toss_as_of: 
     isa_txt = isa_snapshot["captured_at"].strftime("%Y-%m-%d %H:%M") if isa_snapshot else "없음"
     basis = f"토스 {toss_txt} · ISA 캡처 {isa_txt} (원천마다 시각이 다름)"
     if toss_ok:
-        weights = bucket_weights(positions, mapping, total)
-        rules = rule_violations(positions, mapping, total, cfg)
+        weights = bucket_weights(positions, mapping, holdings_total)
+        rules = rule_violations(positions, mapping, holdings_total, cfg)
     else:   # 토스 조회 실패 · ISA 만의 합계로 비중 · 규칙을 내지 않는다
         weights = []
         rules = {"violations": [], "pending": [TOSS_FAIL_NOTE]}

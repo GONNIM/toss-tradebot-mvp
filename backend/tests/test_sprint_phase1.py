@@ -526,3 +526,14 @@ def test_compute_summary_adds_toss_cash_to_total():
     without = sprint.compute_summary(**kw, toss_cash=None)
     assert with_cash["total"] - without["total"] == 250_000.0
     assert with_cash["accounts"]["toss"]["cash_ok"] is True and without["accounts"]["toss"]["cash_ok"] is False
+
+
+def test_weights_and_rules_denominator_excludes_cash_but_total_includes_it():
+    kw = dict(cfg=CFG, toss_items=[{"name": "가짜토스A", "value": 600_000.0, "pnl_pct": 5.0}],
+              toss_as_of=datetime(2026, 12, 6, 20, 0), isa_snapshot=_snap(datetime(2026, 11, 1)),
+              isa_holdings=[{"name": "가짜지수A", "value": 3_900_000.0, "pnl": 300_000.0}], mapping=MAP, today=date(2026, 12, 6))
+    a = sprint.compute_summary(**kw, toss_cash=None)
+    b = sprint.compute_summary(**kw, toss_cash=5_000_000.0)
+    assert b["total"] == a["total"] + 5_000_000.0                       # 진척 합계에는 현금이 들어간다
+    assert b["weights"] == a["weights"] and b["rules"] == a["rules"]     # 비중 · 규칙은 현금과 무관
+    assert b["advice"] == a["advice"]
