@@ -259,16 +259,26 @@ function IsaTab() {
 // 1206-01 ㉡ ① · 옛 「VIP 감시」 탭의 설정 종목 칸 (네이버 실시간 가격 · 로그인 화면에만) · 옛 /vip 와 알림 링크가 #vip-watch 로 온다.
 // 위쪽 칸들이 조회 뒤에 그려져 브라우저 기본 #이동이 맨 위에 머물므로(Aside 12/07 5차), PositionPlans 의 #plan 과 같이
 // 화면 조회가 모두 처음 끝난 뒤 한 번만 이 칸으로 내린다. 30초 다시 읽기 때는 다시 내리지 않는다.
+// 로그인 확인은 react-query 조회가 아니라서, 로그인 뒤 조회(보유 · 요약 · 계획 · 감시 상태)가 아직 시작 전인 순간에도
+// 전체 조회 수가 0 일 수 있다 → 그 네 조회가 한 번은 끝났을(성공 · 실패) 때만 판단한다 (Fable 1206-01i 막음 1).
+const VIP_WATCH_WAIT: readonly (readonly string[])[] = [["account", "holdings"], ["account", "toss"], ["account", "plan"], ["vip", "status"]];
+
 function VipWatchSection({ isAdmin }: { isAdmin: boolean }) {
+  const qc = useQueryClient();
   const fetching = useIsFetching();
   const ref = useRef<HTMLElement>(null);
   const done = useRef(false);
   useEffect(() => {
     if (done.current || !isAdmin || fetching > 0) return;
+    const settled = VIP_WATCH_WAIT.every((k) => {
+      const st = qc.getQueryState([...k]);
+      return st !== undefined && st.status !== "pending";
+    });
+    if (!settled) return;
     done.current = true;
     if (window.location.hash !== "#vip-watch") return;
     ref.current?.scrollIntoView({ block: "start" });
-  }, [isAdmin, fetching]);
+  }, [isAdmin, fetching, qc]);
   return (
     <section id="vip-watch" ref={ref} className="scroll-mt-20 space-y-3 rounded-lg border border-border bg-card p-4" aria-label="설정 종목 감시">
       <h2 className="text-base font-semibold">설정 종목 감시</h2>
