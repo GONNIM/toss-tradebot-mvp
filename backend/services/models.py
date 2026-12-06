@@ -2309,6 +2309,71 @@ class SwingReference(Base):
     saved_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
+# 1206-01 · 내 계좌 · 1억-Sprint 1단계 표 5개 (새 표만 · create_all 이 만듦 · 값은 서버 DB 에만 있고 저장소에는 없음)
+class IsaSnapshot(Base):
+    """ISA 앱 캡처에서 읽어 검산을 통과한 스냅샷 · deleted_at 이 있으면 지움 표시 (바로 지우지 않음)."""
+
+    __tablename__ = "isa_snapshots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    captured_at: Mapped[datetime] = mapped_column(DateTime)            # 앱 화면의 기준 시각 (KST naive)
+    kind: Mapped[Optional[str]] = mapped_column(String(40), default=None)
+    joined_on: Mapped[Optional[date]] = mapped_column(Date, default=None)
+    lock_end: Mapped[Optional[date]] = mapped_column(Date, default=None)  # 의무 기간 끝
+    paid_total: Mapped[Optional[float]] = mapped_column(Float, default=None)  # 누적 납입
+    paid_room: Mapped[Optional[float]] = mapped_column(Float, default=None)   # 납입 가능
+    limit_total: Mapped[Optional[float]] = mapped_column(Float, default=None)  # 한도
+    total_value: Mapped[float] = mapped_column(Float)                  # 평가 합계
+    total_pnl: Mapped[Optional[float]] = mapped_column(Float, default=None)
+    source: Mapped[str] = mapped_column(String(16), default="capture")
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class IsaSnapshotHolding(Base):
+    __tablename__ = "isa_snapshot_holdings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    snapshot_id: Mapped[int] = mapped_column(Integer, index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    code: Mapped[Optional[str]] = mapped_column(String(20), default=None)
+    qty: Mapped[Optional[float]] = mapped_column(Float, default=None)
+    avg_price: Mapped[Optional[float]] = mapped_column(Float, default=None)
+    value: Mapped[Optional[float]] = mapped_column(Float, default=None)
+    pnl: Mapped[Optional[float]] = mapped_column(Float, default=None)
+    bucket: Mapped[Optional[str]] = mapped_column(String(40), default=None)
+    hand_edited: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class SprintSetting(Base):
+    """키 → JSON 글자 (목표 금액 · 월 납입 계획 · 목표 비중 · 규칙 상한). 없는 키는 코드 기본값."""
+
+    __tablename__ = "sprint_settings"
+
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class SprintBucketMap(Base):
+    """「종목명 → 묶음」 표 · 모델이 분류하지 않는다 · 표에 없으면 미분류."""
+
+    __tablename__ = "sprint_bucket_map"
+
+    name: Mapped[str] = mapped_column(String(120), primary_key=True)
+    bucket: Mapped[str] = mapped_column(String(40))                    # 목표 비중 묶음
+    risk_group: Mapped[Optional[str]] = mapped_column(String(40), default=None)  # 한 묶음 상한이 보는 위험 묶음
+
+
+class SprintReadLog(Base):
+    """하루 이미지 읽기 횟수 (KST 날짜) · 숫자만 · 내용 없음."""
+
+    __tablename__ = "sprint_read_log"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, default=0)
+
+
 # 1116-01 · 계획 실행기 표 (create_all 이 함께 만듦 · 순환 import 는 이 줄이 맨 아래라 안전)
 # alembic 은 backend/ 를 경로에 넣고 `services.models` 로 불러오므로(backend 패키지 이름 없음) 그때는 건너뛴다 —
 # 새 표는 init_db 의 create_all 로 생기고 alembic 대상이 아니다 (기존 표 열 추가 없음).
