@@ -25,7 +25,7 @@ export interface SprintSummary {
   projection: ProjectionRow[];
   partial: boolean; partial_note: string | null;
   accounts: {
-    toss: { total: number | null; as_of: string | null; ok: boolean };
+    toss: { total: number | null; cash: number | null; cash_ok: boolean; cash_note: string | null; as_of: string | null; ok: boolean };
     isa: { total: number | null; as_of: string | null; snapshot_id: number | null; age_days: number | null; stale: boolean };
   };
   isa_room: { state: "none" | "ok" | "stale_year"; text: string; detail?: string; captured_on?: string; paid_room?: number; paid_total?: number; limit_total?: number };
@@ -101,8 +101,6 @@ export function monthsText(months: number | null, date: string | null): string {
 export interface Rect { x: number; y: number; w: number; h: number }
 export const MAX_SIDE = 1600;
 export const MAX_BYTES = 1 * 1024 * 1024; // 운영 요청 상한 10MB · 6장 base64 ≈ 8MB
-/** 맨 위 띠 기본 가림 비율 (앱 화면 맨 위에 계좌번호가 있는 경우가 많다 · 사용자가 끌어서 더 가릴 수 있음) */
-export const TOP_BAND = 0.14;
 
 export function paintMasked(ctx: CanvasRenderingContext2D, img: CanvasImageSource, w: number, h: number, rects: Rect[]): void {
   ctx.clearRect(0, 0, w, h);

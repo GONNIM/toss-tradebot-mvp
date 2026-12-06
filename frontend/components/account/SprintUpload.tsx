@@ -7,14 +7,19 @@
  */
 import { useEffect, useRef, useState } from "react";
 import {
-  exportMasked, errText, MAX_SIDE, paintMasked, sprintApi, TOP_BAND,
+  exportMasked, errText, MAX_SIDE, paintMasked, sprintApi,
   type Check, type Holding, type Preview, type Rect,
 } from "@/lib/sprint";
 
 const BTN = "min-h-[44px] rounded-full border border-border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50";
 const BTN_PRIMARY = "min-h-[44px] rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:opacity-50";
 
-interface Shot { id: number; name: string; img: HTMLImageElement; w: number; h: number; rects: Rect[]; confirmed: boolean }
+interface Shot { id: number; name: string; img: HTMLImageElement; w: number; h: number; rects: Rect[]; mode: "none" | "masked" | null }
+
+/** 「계좌번호 없음」을 골랐거나, 「끌어서 가림」을 골랐고 가린 칸이 1개 이상 */
+function isReady(s: Shot): boolean {
+  return s.mode === "none" || (s.mode === "masked" && s.rects.length > 0);
+}
 
 function MaskCanvas({ shot, onAdd }: { shot: Shot; onAdd: (r: Rect) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -87,8 +92,8 @@ export function SprintUpload({ onSaved }: { onSaved: () => void }) {
         });
         const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
         const w = Math.round(img.naturalWidth * scale), h = Math.round(img.naturalHeight * scale);
-        // 맨 위 띠를 기본으로 가린다 (다른 위치에 있으면 끌어서 더 가린다)
-        next.push({ id: seq.current++, name: f.name, img, w, h, rects: [{ x: 0, y: 0, w, h: Math.round(h * TOP_BAND) }], confirmed: false });
+        // 고정 띠 없음 · 그림마다 「계좌번호 없음」 또는 「끌어서 가림」을 대표가 고른다
+        next.push({ id: seq.current++, name: f.name, img, w, h, rects: [], mode: null });
       } catch {
         setMsg("열 수 없는 그림이 있어 건너뛰었습니다.");
       } finally {
@@ -98,7 +103,7 @@ export function SprintUpload({ onSaved }: { onSaved: () => void }) {
     setShots((s) => [...s, ...next].slice(0, 6));
   }
 
-  const allConfirmed = shots.length > 0 && shots.every((s) => s.confirmed);
+  const allConfirmed = shots.length > 0 && shots.every(isReady);
 
   async function upload() {
     setBusy(true); setMsg(null); setPreview(null); setChecks(null);
@@ -161,15 +166,15 @@ export function SprintUpload({ onSaved }: { onSaved: () => void }) {
       {shots.length > 0 && (
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">
-            계좌번호가 보이는 곳을 손가락이나 마우스로 끌어 검게 칠하십시오. 맨 위 띠는 처음부터 가려져 있습니다. 그림 자체를 다시 그려 지우므로 서버에는 가린 그림만 갑니다.
+            카카오페이 앱 ISA 관리 화면 위쪽 계좌번호 줄을 끌어서 가리십시오. 그림마다 「계좌번호가 없습니다」 또는 「끌어서 가렸습니다」 중 하나를 골라야 올릴 수 있습니다. 그림 자체를 다시 그려 지우므로 서버에는 가린 그림만 갑니다.
           </p>
           <ul className="grid gap-3 sm:grid-cols-2">
             {shots.map((s) => (
               <li key={s.id} className="space-y-1 rounded-lg border border-border p-2">
-                <MaskCanvas shot={s} onAdd={(r) => setShots((a) => a.map((x) => (x.id === s.id ? { ...x, rects: [...x.rects, r], confirmed: false } : x)))} />
+                <MaskCanvas shot={s} onAdd={(r) => setShots((a) => a.map((x) => (x.id === s.id ? { ...x, rects: [...x.rects, r], mode: "masked" } : x)))} />
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className="min-h-[44px] rounded-lg border border-border px-3 text-xs hover:bg-muted"
-                    onClick={() => setShots((a) => a.map((x) => (x.id === s.id ? { ...x, rects: x.rects.slice(0, -1), confirmed: false } : x)))}>
+                    onClick={() => setShots((a) => a.map((x) => (x.id === s.id ? { ...x, rects: x.rects.slice(0, -1) } : x)))}>
                     마지막 가림 취소
                   </button>
                   <button type="button" className="min-h-[44px] rounded-lg border border-border px-3 text-xs hover:bg-muted"
@@ -177,11 +182,20 @@ export function SprintUpload({ onSaved }: { onSaved: () => void }) {
                     이 그림 빼기
                   </button>
                 </div>
-                <label className="flex min-h-[44px] items-center gap-2 text-sm">
-                  <input type="checkbox" className="h-5 w-5" checked={s.confirmed}
-                    onChange={(e) => setShots((a) => a.map((x) => (x.id === s.id ? { ...x, confirmed: e.target.checked } : x)))} />
-                  이 그림의 계좌번호를 가렸습니다
-                </label>
+                <fieldset className="space-y-1">
+                  <legend className="sr-only">{s.name} · 계좌번호 처리</legend>
+                  <label className="flex min-h-[44px] items-center gap-2 text-sm">
+                    <input type="radio" className="h-5 w-5" name={`mode-${s.id}`} checked={s.mode === "none"}
+                      onChange={() => setShots((a) => a.map((x) => (x.id === s.id ? { ...x, mode: "none", rects: [] } : x)))} />
+                    이 그림에는 계좌번호가 없습니다
+                  </label>
+                  <label className="flex min-h-[44px] items-center gap-2 text-sm">
+                    <input type="radio" className="h-5 w-5" name={`mode-${s.id}`} checked={s.mode === "masked"}
+                      onChange={() => setShots((a) => a.map((x) => (x.id === s.id ? { ...x, mode: "masked" } : x)))} />
+                    끌어서 가렸습니다 (가린 칸 {s.rects.length}개)
+                  </label>
+                  {s.mode === "masked" && s.rects.length === 0 && <p className="text-xs text-warn">그림 위를 끌어서 가린 칸을 1개 이상 만드십시오.</p>}
+                </fieldset>
               </li>
             ))}
           </ul>

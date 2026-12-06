@@ -88,12 +88,15 @@ function Accounts({ s }: { s: SprintSummary }) {
       <ul className="space-y-1 text-sm">
         <li>
           <span className="font-medium">토스증권</span> · <span className="tabular-nums">{a.toss.ok ? won(a.toss.total) : "조회 실패"}</span>
-          <span className="block text-xs text-muted-foreground">기존 보유 종목 합계(원화 환산) · 기준 시각 {a.toss.as_of ?? "—"}</span>
+          <span className="block text-xs text-muted-foreground">
+            토스 = 보유 평가 + 주문 가능 현금{a.toss.cash_ok ? ` (현금 ${won(a.toss.cash)})` : ""} · 원화 환산(달러는 참고 환율) · 기준 시각 {a.toss.as_of ?? "—"} · 추정 · 보장 아님
+          </span>
+          {a.toss.ok && !a.toss.cash_ok && <span className="block text-xs text-warn">{a.toss.cash_note ?? "토스 현금 제외"}</span>}
         </li>
         <li>
           <span className="font-medium">카카오페이증권 ISA</span> · <span className="tabular-nums">{a.isa.total === null ? "캡처 없음" : won(a.isa.total)}</span>
           <span className="block text-xs text-muted-foreground">
-            최신 캡처 기준 시각 {a.isa.as_of ?? "—"}{a.isa.age_days !== null ? ` · ${a.isa.age_days}일 전` : ""}{a.isa.stale ? " · 14일이 넘었습니다. 새 캡처를 올려 주십시오." : ""}
+            ISA = 마지막 캡처의 평가 합계 · 추정 · 보장 아님 · 최신 캡처 기준 시각 {a.isa.as_of ?? "—"}{a.isa.age_days !== null ? ` · ${a.isa.age_days}일 전` : ""}{a.isa.stale ? " · 14일이 넘었습니다. 새 캡처를 올려 주십시오." : ""}
           </span>
         </li>
       </ul>

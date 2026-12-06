@@ -313,8 +313,12 @@ class _FakeToss:
              "averagePurchasePrice": "50000", "lastPrice": "60000"},
         ]}
 
+    fail_cash = False
+
     def buying_power(self, currency="KRW"):
-        return {}
+        if self.fail_cash:
+            raise RuntimeError("boom")
+        return {"cashBuyingPower": "100000"} if currency == "KRW" else {"cashBuyingPower": "10"}
 
     def get(self, path, *, params=None, use_account_header=True):
         raise RuntimeError("no fx")
@@ -387,9 +391,13 @@ async def test_summary_combines_toss_isa_settings_and_marks_estimates(client):
     await client.put("/api/v1/account/sprint/buckets", headers=H, json={"rows": [
         {"name": "가짜지수A", "bucket": "미국 대형 성장 지수", "risk_group": "미국 주식"}]})
     s = (await client.get("/api/v1/account/sprint/summary", headers=H)).json()
-    assert s["accounts"]["toss"]["total"] == 600_000.0 and s["total"] == 4_500_000.0
-    assert s["progress"]["pct"] == 4.5 and s["progress"]["note"] == "추정 · 보장 아님"
-    assert "예수금" in s["progress"]["assumption"]
+    # 현금 = 원화 100,000 + 달러 10 × 참고 환율 (환율 조회 실패 시 fx 기본값 · 합계는 환율을 읽어 같은 식으로 맞춘다)
+    cash = s["accounts"]["toss"]["cash"]
+    assert s["accounts"]["toss"]["cash_ok"] is True and cash >= 100_000.0 + 10 * 1000
+    assert s["accounts"]["toss"]["total"] == 600_000.0 and s["total"] == 4_500_000.0 + cash
+    assert s["progress"]["pct"] == round((4_500_000.0 + cash) / s["goal_amount"] * 100, 2) and s["progress"]["note"] == "추정 · 보장 아님"
+    assert "예수금" in s["progress"]["assumption"] and "토스 주문 가능" not in s["progress"]["assumption"]
+    assert "토스 현금 제외" not in s["progress"]["assumption"]
     assert [p["rate_pct"] for p in s["projection"]] == [4.0, 8.0, 12.0]
     assert s["monthly_plan"] == 500_000
     names = {w["bucket"] for w in s["weights"]}
@@ -495,3 +503,26 @@ def test_toss_failure_withholds_progress_projection_weights_advice_and_weekly_pc
     assert "토스" in s["progress"]["as_of"] and "ISA" in s["progress"]["as_of"]   # 두 원천 시각을 모두 보임
     _, body, alerts = sprint.weekly_message(s)
     assert "토스 보유 조회 실패" in alerts and "진척 계산 보류" in body and "%" not in body
+
+
+@pytest.mark.asyncio
+async def test_summary_marks_toss_cash_excluded_when_cash_read_fails(client, monkeypatch):
+    fake = _FakeToss()
+    fake.fail_cash = True
+    monkeypatch.setattr("backend.execution.brokers.toss_client.get_toss_client", lambda: fake)
+    await client.post("/api/v1/account/sprint/isa/snapshots", json=GOOD, headers=H)
+    s = (await client.get("/api/v1/account/sprint/summary", headers=H)).json()
+    t = s["accounts"]["toss"]
+    assert t["ok"] is True and t["cash_ok"] is False and t["cash"] is None and "토스 현금 제외" in t["cash_note"]
+    assert s["total"] == 4_500_000.0 and s["partial"] is False   # 보유 조회는 성공 · 진척은 보류하지 않음
+    assert "토스 현금 제외" in s["progress"]["assumption"]
+
+
+def test_compute_summary_adds_toss_cash_to_total():
+    kw = dict(cfg=CFG, toss_items=[{"name": "가짜토스A", "value": 600_000.0, "pnl_pct": 5.0}],
+              toss_as_of=datetime(2026, 12, 6, 20, 0), isa_snapshot=_snap(datetime(2026, 11, 1)),
+              isa_holdings=[], mapping=MAP, today=date(2026, 12, 6))
+    with_cash = sprint.compute_summary(**kw, toss_cash=250_000.0)
+    without = sprint.compute_summary(**kw, toss_cash=None)
+    assert with_cash["total"] - without["total"] == 250_000.0
+    assert with_cash["accounts"]["toss"]["cash_ok"] is True and without["accounts"]["toss"]["cash_ok"] is False
