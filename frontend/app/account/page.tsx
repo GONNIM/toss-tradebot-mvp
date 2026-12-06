@@ -8,10 +8,10 @@ import { MergedTabs } from "@/components/layout/MergedTabs";
 // 1022-10 2단계 (2026-10-29) · 옛 /dashboard (요약) · /positions (청산 계획 카드 #plan) 를 이 화면으로 합침.
 //   옛 주소는 next.config redirect (307) · 보유 종목 표는 이 화면의 표 하나.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StockLabel } from "@/components/stock/StockLabel";
 import Link from "next/link";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AccountHolding, AccountHoldingsResponse, api, SniperStatus, TossStockCodeRow } from "@/lib/api";
 import { AdminSessionBar } from "@/components/admin/AdminSessionBar";
 import { usdPnlText /* , wonConvertText */ } from "@/lib/holdings-swing";
@@ -256,6 +256,37 @@ function IsaTab() {
   return <AccountShell>{(isAdmin) => <IsaPanel isAdmin={isAdmin} />}</AccountShell>;
 }
 
+// 1206-01 ㉡ ① · 옛 「VIP 감시」 탭의 설정 종목 칸 (네이버 실시간 가격 · 로그인 화면에만) · 옛 /vip 와 알림 링크가 #vip-watch 로 온다.
+// 위쪽 칸들이 조회 뒤에 그려져 브라우저 기본 #이동이 맨 위에 머물므로(Aside 12/07 5차), PositionPlans 의 #plan 과 같이
+// 화면 조회가 모두 처음 끝난 뒤 한 번만 이 칸으로 내린다. 30초 다시 읽기 때는 다시 내리지 않는다.
+// 로그인 확인은 react-query 조회가 아니라서, 로그인 뒤 조회(보유 · 요약 · 계획 · 감시 상태)가 아직 시작 전인 순간에도
+// 전체 조회 수가 0 일 수 있다 → 그 네 조회가 한 번은 끝났을(성공 · 실패) 때만 판단한다 (Fable 1206-01i 막음 1).
+const VIP_WATCH_WAIT: readonly (readonly string[])[] = [["account", "holdings"], ["account", "toss"], ["account", "plan"], ["vip", "status"]];
+
+function VipWatchSection({ isAdmin }: { isAdmin: boolean }) {
+  const qc = useQueryClient();
+  const fetching = useIsFetching();
+  const ref = useRef<HTMLElement>(null);
+  const done = useRef(false);
+  useEffect(() => {
+    if (done.current || !isAdmin || fetching > 0) return;
+    const settled = VIP_WATCH_WAIT.every((k) => {
+      const st = qc.getQueryState([...k]);
+      return st !== undefined && st.status !== "pending";
+    });
+    if (!settled) return;
+    done.current = true;
+    if (window.location.hash !== "#vip-watch") return;
+    ref.current?.scrollIntoView({ block: "start" });
+  }, [isAdmin, fetching, qc]);
+  return (
+    <section id="vip-watch" ref={ref} className="scroll-mt-20 space-y-3 rounded-lg border border-border bg-card p-4" aria-label="설정 종목 감시">
+      <h2 className="text-base font-semibold">설정 종목 감시</h2>
+      {isAdmin ? <VipConfigPanels /> : <p className="text-sm text-muted-foreground">로그인하면 설정 종목 감시 화면이 보입니다.</p>}
+    </section>
+  );
+}
+
 function TossTab() {
   return (
     <AccountShell>
@@ -275,10 +306,7 @@ function TossTab() {
           </Card>
           <PositionPlans isAdmin={isAdmin} />
           {/* 1206-01 ㉡ ① · 옛 「VIP 감시」 탭의 설정 종목 칸 (네이버 실시간 가격 · 로그인 화면에만) · 알림 링크가 여기로 온다 */}
-          <section id="vip-watch" className="scroll-mt-20 space-y-3 rounded-lg border border-border bg-card p-4" aria-label="설정 종목 감시">
-            <h2 className="text-base font-semibold">설정 종목 감시</h2>
-            {isAdmin ? <VipConfigPanels /> : <p className="text-sm text-muted-foreground">로그인하면 설정 종목 감시 화면이 보입니다.</p>}
-          </section>
+          <VipWatchSection isAdmin={isAdmin} />
           <Card title="실주문 안전">
             <SafetyLine />
           </Card>
