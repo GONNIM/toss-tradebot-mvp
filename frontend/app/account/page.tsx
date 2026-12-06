@@ -18,6 +18,7 @@ import { AdminSessionBar } from "@/components/admin/AdminSessionBar";
 import { usdPnlText /* , wonConvertText */ } from "@/lib/holdings-swing";
 import { HoldingSwing } from "@/components/account/HoldingSwing";
 import { PositionPlans } from "@/components/account/PositionPlans";
+import { SprintPanel } from "@/components/account/SprintPanel";
 import { TossSummary } from "@/components/account/TossSummary";
 import { BROKER_LABEL, SEARCH_LABEL, TOSS_ACCOUNT, TOSS_HOME, friendlyError } from "@/lib/broker-link";
 import { fxLabel, heldLabel, peakLabel, pctText, pnlTone, priceText, wonText } from "@/lib/holdings-display";
@@ -239,6 +240,8 @@ function AccountMain() {
           qc.invalidateQueries({ queryKey: ["account"] });
         }}
       />
+      {/* 1206-01 · 1억-Sprint (로그인 전용) · 옛 「카카오페이증권」 안내 한 줄은 캡처 올리기 단추 옆으로 옮김 */}
+      <SprintPanel isAdmin={isAdmin} />
       <Card title="토스증권">
         <div className="flex flex-wrap gap-2">
           <a href={TOSS_ACCOUNT} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted">
@@ -252,9 +255,6 @@ function AccountMain() {
         <HoldingsTable isAdmin={isAdmin} />
       </Card>
       <PositionPlans isAdmin={isAdmin} />
-      <Card title="카카오페이증권">
-        <p className="text-sm">휴대폰 카카오페이 앱 → 증권에서 ISA 계좌와 ETF 를 확인하세요. 카카오페이증권은 PC 웹 거래 화면이 없습니다.</p>
-      </Card>
       <Card title="실주문 안전">
         <SafetyLine />
       </Card>

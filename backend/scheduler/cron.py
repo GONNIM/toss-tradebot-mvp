@@ -942,6 +942,17 @@ async def job_etf_names():
         await _alert_job_failure("ETF 이름 목록", e)    # 다음 실행 줄은 일 단위가 아니라 생략
 
 
+async def job_sprint_weekly():
+    """1206-01 · 1억-Sprint 주간 점검 (일요일 20:00 KST) · 텔레그램 1통 (금액 · 명령형 없음) · 진척 %를 로그에 쓰지 않는다."""
+    from backend.services import sprint
+
+    try:
+        await sprint.run_weekly_check()
+    except Exception as e:
+        logger.error(f"[cron] sprint weekly failed: {type(e).__name__}")   # 값이 섞일 수 있어 종류만
+        await _alert_job_failure("1억-Sprint 주간 점검", e)
+
+
 async def job_etf_names_startup():
     """서버 시작 때 ETF 이름 표가 비었을 때만 한 번 채운다 (뒤에서 · 시작을 기다리게 하지 않음). 실패해도 시작은 계속."""
     from backend.services import etf_names
@@ -1025,6 +1036,11 @@ def build_scheduler() -> AsyncIOScheduler:
     scheduler.add_job(job_etf_names, CronTrigger(day_of_week="sun", hour=12, minute=30),
                       id="etf_names_weekly",
                       name="한국 ETF 이름 목록 일요일 12:30 KST",
+                      replace_existing=True, coalesce=True, misfire_grace_time=GRACE_DEFAULT)
+    # 1206-01 · 1억-Sprint 주간 점검 (일요일 20:00 · 다른 정해진 시각 잡과 5분 이상 간격 · 시험이 확인)
+    scheduler.add_job(job_sprint_weekly, CronTrigger(day_of_week="sun", hour=20, minute=0),
+                      id="sprint_weekly",
+                      name="1억-Sprint 주간 점검 일요일 20:00 KST",
                       replace_existing=True, coalesce=True, misfire_grace_time=GRACE_DEFAULT)
     # 1201-02 · 국내 기업 정보 (평일 18:30 · 18:00 하루 요약과 30분 간격 · 장 마감 뒤 시가총액 파일이 채워진 뒤)
     scheduler.add_job(job_company_profiles, CronTrigger(day_of_week="mon-fri", hour=18, minute=30),

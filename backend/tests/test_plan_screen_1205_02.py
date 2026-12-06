@@ -137,8 +137,8 @@ def test_s10_no_signal_words_or_commands_in_new_text():
 
 
 def test_s11_versions():
-    assert 'version="0.3.98"' in (ROOT / "backend/api/main.py").read_text(encoding="utf-8")
-    assert '"version": "0.3.86"' in _src("package.json")
+    assert 'version="0.3.99"' in (ROOT / "backend/api/main.py").read_text(encoding="utf-8")
+    assert '"version": "0.3.87"' in _src("package.json")
 
 
 def test_s12_window_close_warning_only_before_buy_and_fix_sends_close():
@@ -213,4 +213,4 @@ def test_s15_polish_1205_02c():
     # 8 · 종목 화면에서 「오늘」 강조 없음
     nav = _src("components/layout/AppNav.tsx")
     assert 'pathname.startsWith("/stock/")' in nav and "NO_GROUP" in nav
-    assert '"version": "0.3.86"' in _src("package.json")
+    assert '"version": "0.3.87"' in _src("package.json")

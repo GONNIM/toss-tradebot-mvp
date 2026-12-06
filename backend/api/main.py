@@ -292,7 +292,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Toss Tradebot MVP API",
-    version="0.3.98",
+    version="0.3.99",
     description="자동매매 + Crazy + Moonshot Discovery API",
     lifespan=lifespan,
 )
@@ -361,6 +361,8 @@ from backend.api.routes import broker_links as _broker_links  # noqa: E402 · 10
 app.include_router(_broker_links.router, prefix="/api/v1/broker-links", tags=["broker-links"])
 from backend.api.routes import account as _account  # noqa: E402 · 1025-08
 app.include_router(_account.router, prefix="/api/v1/account", tags=["account"])
+from backend.api.routes import sprint as _sprint  # noqa: E402 · 1206-01
+app.include_router(_sprint.router, prefix="/api/v1/account/sprint", tags=["sprint"])  # 1206-01 · 1억-Sprint (관리자 전용)
 # ── 관리자 세션 (Phase D 주 7 · 2026-07-31 · httpOnly 쿠키 이관)
 from backend.api.routes import stock as _stock  # noqa: E402 · 1022-10 3단계
 app.include_router(_stock.router, prefix="/api/v1/stock", tags=["stock"])  # 1022-10 3단계 · 종목 한 장 (읽기 전용)
