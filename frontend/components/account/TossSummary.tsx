@@ -309,14 +309,14 @@ function SectionSubtotal({
   pnlPct: number | null;
 }) {
   return (
-    <div className="flex items-baseline gap-3 text-sm tabular-nums">
-      <span className="inline-block min-w-[7rem] text-right font-bold">
+    <div className="flex max-w-full flex-wrap items-baseline justify-end gap-x-3 text-sm tabular-nums">
+      <span className="inline-block min-w-[6rem] text-right font-bold sm:min-w-[7rem]">
         {_krw(subtotal)}
       </span>
-      <span className={"inline-block min-w-[7rem] text-right " + pnlClass(pnl)}>
+      <span className={"inline-block min-w-[6rem] text-right sm:min-w-[7rem] " + pnlClass(pnl)}>
         {pnl !== null ? (pnl > 0 ? "+" : "") + _krw(pnl) : "—"}
       </span>
-      <span className={"inline-block min-w-[5rem] text-right text-xs " + pnlClass(pnlPct)}>
+      <span className={"inline-block text-right text-xs sm:min-w-[5rem] " + pnlClass(pnlPct)}>
         {pnlPct !== null ? `(${_pct(pnlPct)})` : ""}
       </span>
     </div>

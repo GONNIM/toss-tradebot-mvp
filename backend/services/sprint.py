@@ -275,10 +275,14 @@ def isa_lock_status(snap: Optional[dict], today: date) -> dict:
             "note": "앱 값 그대로 · 세금 계산은 하지 않습니다 (추정 · 조문 미확인)."}
 
 
+TOSS_CASH_FAIL_NOTE = "토스 현금 제외 (주문 가능 금액을 읽지 못했습니다)"
+
+
 def compute_summary(*, cfg: dict, toss_items: Optional[list[dict]], toss_as_of: Optional[datetime],
                     isa_snapshot: Optional[dict], isa_holdings: list[dict], mapping: dict[str, dict],
-                    today: date) -> dict:
-    """토스(없을 수 있음) + ISA 스냅샷(없을 수 있음) + 설정 → 요약. toss_items 는 [{name, value, pnl_pct}] (원화)."""
+                    today: date, toss_cash: Optional[float] = None) -> dict:
+    """토스(없을 수 있음) + ISA 스냅샷(없을 수 있음) + 설정 → 요약. toss_items 는 [{name, value, pnl_pct}] (원화).
+    toss_cash = 토스 주문 가능 금액(원화 환산). None 이면 읽기 실패 · 합계에서 빼고 칸에 밝힌다."""
     positions: list[dict] = []
     toss_total = sum(i["value"] for i in toss_items) if toss_items is not None else None
     for i in toss_items or []:
@@ -290,7 +294,9 @@ def compute_summary(*, cfg: dict, toss_items: Optional[list[dict]], toss_as_of: 
         cost = h["value"] - (h.get("pnl") or 0)
         pl = (h["pnl"] / cost * 100) if (h.get("pnl") is not None and cost > 0) else None
         positions.append({"name": h["name"], "value": h["value"], "pnl_pct": pl, "source": "isa"})
-    total = (toss_total or 0.0) + (isa_total or 0.0)
+    cash_ok = toss_cash is not None
+    holdings_total = (toss_total or 0.0) + (isa_total or 0.0)   # 비중 · 규칙의 분모 (현금 제외)
+    total = holdings_total + (toss_cash or 0.0)                  # 진척 · 도달 합계 (토스 현금 포함)
     goal = float(cfg["goal_amount"])
     monthly = float(cfg["monthly_plan"])
     toss_ok = toss_items is not None
@@ -298,8 +304,8 @@ def compute_summary(*, cfg: dict, toss_items: Optional[list[dict]], toss_as_of: 
     isa_txt = isa_snapshot["captured_at"].strftime("%Y-%m-%d %H:%M") if isa_snapshot else "없음"
     basis = f"토스 {toss_txt} · ISA 캡처 {isa_txt} (원천마다 시각이 다름)"
     if toss_ok:
-        weights = bucket_weights(positions, mapping, total)
-        rules = rule_violations(positions, mapping, total, cfg)
+        weights = bucket_weights(positions, mapping, holdings_total)
+        rules = rule_violations(positions, mapping, holdings_total, cfg)
     else:   # 토스 조회 실패 · ISA 만의 합계로 비중 · 규칙을 내지 않는다
         weights = []
         rules = {"violations": [], "pending": [TOSS_FAIL_NOTE]}
@@ -310,15 +316,17 @@ def compute_summary(*, cfg: dict, toss_items: Optional[list[dict]], toss_as_of: 
         "total": total,
         "progress": {
             "pct": round(total / goal * 100, 2) if (goal > 0 and toss_ok) else None,
-            "formula": "진척 % = (토스 보유 평가 + ISA 캡처 평가 합계) ÷ 목표 금액 × 100",
-            "assumption": "토스 주문 가능 금액과 ISA 예수금(현금)은 캡처 · 보유 조회에 없어 합계에서 빠집니다.",
+            "formula": "진척 % = (토스 보유 평가 + 토스 주문 가능 현금 + ISA 캡처 평가 합계) ÷ 목표 금액 × 100",
+            "assumption": "ISA 예수금(현금)은 캡처에 없어 합계에서 빠집니다." + ("" if cash_ok or not toss_ok else " " + TOSS_CASH_FAIL_NOTE + "."),
             "as_of": basis, "note": ESTIMATE_NOTE,
         },
         "partial": not toss_ok,
         "partial_note": None if toss_ok else TOSS_FAIL_NOTE,
         "projection": build_projection(total, monthly, goal, list(cfg["rates_pct"]), today, basis) if toss_ok else [],
         "accounts": {
-            "toss": {"total": toss_total, "as_of": toss_as_of.strftime("%Y-%m-%d %H:%M") if toss_as_of else None,
+            "toss": {"total": toss_total, "sum": (toss_total + toss_cash) if (toss_total is not None and cash_ok) else toss_total,
+                     "cash": toss_cash, "cash_ok": cash_ok,
+                     "cash_note": None if (cash_ok or not toss_ok) else TOSS_CASH_FAIL_NOTE, "as_of": toss_as_of.strftime("%Y-%m-%d %H:%M") if toss_as_of else None,
                      "ok": toss_items is not None},
             "isa": {"total": isa_total, "as_of": isa_snapshot["captured_at"].strftime("%Y-%m-%d %H:%M") if isa_snapshot else None,
                     "snapshot_id": isa_snapshot["id"] if isa_snapshot else None, "age_days": cap_age,
@@ -457,14 +465,48 @@ async def fetch_toss_items(client=None) -> tuple[Optional[list[dict]], Optional[
     return items, datetime.now(timezone.utc).astimezone(KST).replace(tzinfo=None)
 
 
+async def fetch_toss_cash(client=None) -> Optional[float]:
+    """토스 주문 가능 금액(원화 + 달러 × 참고 환율) · /toss-account 와 같은 읽기(buying_power · fx.usd_krw). 실패하면 None."""
+    import asyncio
+
+    from backend.services import fx
+
+    try:
+        if client is None:
+            from backend.execution.brokers.toss_client import get_toss_client
+
+            client = get_toss_client()
+        krw = await asyncio.to_thread(client.buying_power, currency="KRW")
+        usd = await asyncio.to_thread(client.buying_power, currency="USD")
+        krw_v = _num((krw or {}).get("cashBuyingPower"))
+        usd_v = _num((usd or {}).get("cashBuyingPower"))
+        if krw_v is None and usd_v is None:
+            return None
+        rate = (await asyncio.to_thread(fx.usd_krw, client)).rate if usd_v else 1.0
+        return round((krw_v or 0.0) + (usd_v or 0.0) * rate, 0)
+    except Exception as exc:  # noqa: BLE001 · 내용을 쓰지 않는다
+        logger.warning("[sprint] 토스 주문 가능 금액 조회 실패 · %s", type(exc).__name__)
+        return None
+
+
+def _num(v) -> Optional[float]:
+    if v is None or v == "":
+        return None
+    try:
+        return float(v)
+    except (ValueError, TypeError):
+        return None
+
+
 async def build_summary(session, now_kst: Optional[datetime] = None, toss_client=None) -> dict:
     now_kst = now_kst or datetime.now(KST).replace(tzinfo=None)
     cfg = await load_settings(session)
     mapping = await load_bucket_map(session)
     snap, holdings = await latest_snapshot(session)
     toss_items, toss_at = await fetch_toss_items(toss_client)
+    toss_cash = await fetch_toss_cash(toss_client) if toss_items is not None else None
     out = compute_summary(cfg=cfg, toss_items=toss_items, toss_as_of=toss_at, isa_snapshot=snap, isa_holdings=holdings,
-                          mapping=mapping, today=now_kst.date())
+                          mapping=mapping, today=now_kst.date(), toss_cash=toss_cash)
     out["settings"] = {k: cfg[k] for k in ("max_single_pct", "max_bucket_pct", "loss_flag_pct", "target_weights")}
     return out
 
@@ -492,7 +534,8 @@ def weekly_message(summary: dict) -> tuple[str, str, list[str]]:
     if pct is None or not summary["accounts"]["toss"]["ok"]:   # 토스 조회 실패 · 불완전한 합계의 진척 %를 보내지 않는다
         lines = ["진척 계산 보류 (토스 보유 조회 실패)"]
     else:
-        lines = [f"진척 {pct:.1f}% (추정 · 보장 아님 · 토스 보유와 ISA 캡처 합계 기준)"]
+        cash_note = "" if summary["accounts"]["toss"].get("cash_ok") else " · 토스 현금 제외"
+        lines = [f"진척 {pct:.1f}% (추정 · 보장 아님 · 토스 보유 + 토스 주문 가능 현금 + ISA 캡처 합계 기준{cash_note})"]
     lines.append("경보: " + (" · ".join(alerts) if alerts else "없음"))
     return title, "\n".join(lines), alerts
 
