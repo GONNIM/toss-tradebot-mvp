@@ -1,5 +1,5 @@
 // 1206-01 · 내 계좌 · 1억-Sprint 1단계 — API 호출 · 형식 · 그림 가리기 도우미 (관리자 쿠키 · 공유 주소 없음).
-// 그림은 브라우저 canvas 로 다시 그려 계좌번호 영역을 지운 뒤 줄여서 base64 글자로만 보낸다 (파일 올리기 · 임시 파일 없음).
+// 그림은 브라우저 canvas 로 다시 그려 계좌번호 영역을 지운 뒤 줄여서 base64 글자로만 보낸다 (파일 올리기 아님 · 앱은 디스크에 쓰지 않음 · 웹 서버 임시 버퍼는 요청이 끝나면 지워짐(추정)).
 
 const BASE = "/api/v1/account/sprint";
 
@@ -18,11 +18,12 @@ export interface ProjectionRow {
 }
 export interface Weight { bucket: string; value: number; pct: number | null }
 export interface Violation { rule: string; title: string; subject: string; value_pct: number; limit_pct: number; detail: string }
-export interface AdviceLine { bucket: string; current_pct: number; target_pct: number; diff_pct: number; text: string }
+export interface AdviceLine { bucket: string; current_pct: number | null; target_pct: number; diff_pct: number | null; text: string }
 export interface SprintSummary {
   ok: boolean; generated_at: string; goal_amount: number; monthly_plan: number; total: number;
   progress: { pct: number | null; formula: string; assumption: string; as_of: string; note: string };
   projection: ProjectionRow[];
+  partial: boolean; partial_note: string | null;
   accounts: {
     toss: { total: number | null; as_of: string | null; ok: boolean };
     isa: { total: number | null; as_of: string | null; snapshot_id: number | null; age_days: number | null; stale: boolean };

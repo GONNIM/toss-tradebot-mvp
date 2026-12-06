@@ -141,7 +141,7 @@ def test_advice_is_fixed_rule_text_without_order_buttons():
     a = sprint.build_advice(w, CFG["target_weights"], has_unclassified=True)
     by = {x["bucket"]: x for x in a["lines"]}
     assert by["미국 대형 성장 지수"]["diff_pct"] == 15.0 and "줄이십시오" in by["미국 대형 성장 지수"]["text"]
-    assert by["현금"]["diff_pct"] == -5.0
+    assert by["현금"]["diff_pct"] is None
     assert "AI 검토 의견" in a["head"] and "투자자문사의 의견이 아님" in a["head"] and "추정 · 보장 아님" in a["head"]
     assert "겹치는 종목" in a["order"] and "4주" in a["order"]
     assert "button" not in str(a).lower()
@@ -474,3 +474,24 @@ def test_weekly_job_is_registered_with_job_watch_rules():
     assert isinstance(job.trigger, CronTrigger)
     f = {x.name: str(x) for x in job.trigger.fields}
     assert (f["day_of_week"], f["hour"], f["minute"]) == ("sun", "20", "0")
+
+
+# ─── PR #277 병합 검토 막음 A · B ──────────────────────────────────────────────
+
+def test_cash_bucket_is_unmeasurable_not_an_instruction():
+    a = sprint.build_advice([{"bucket": "미국 대형 성장 지수", "pct": 40.0}], CFG["target_weights"], False)
+    cash = next(x for x in a["lines"] if x["bucket"] == "현금")
+    assert cash["diff_pct"] is None and cash["text"].startswith("잴 수 없음")
+    assert "먼저 넣으십시오" not in cash["text"]
+
+
+def test_toss_failure_withholds_progress_projection_weights_advice_and_weekly_pct():
+    s = sprint.compute_summary(cfg=CFG, toss_items=None, toss_as_of=None, isa_snapshot=_snap(datetime(2026, 12, 5)),
+                               isa_holdings=[{"name": "가짜지수A", "value": 3_900_000.0, "pnl": 300_000.0}],
+                               mapping=MAP, today=date(2026, 12, 6))
+    assert s["partial"] is True and s["progress"]["pct"] is None
+    assert s["projection"] == [] and s["weights"] == [] and s["rules"]["violations"] == []
+    assert s["advice"]["lines"] == [] and s["advice"]["extra"]
+    assert "토스" in s["progress"]["as_of"] and "ISA" in s["progress"]["as_of"]   # 두 원천 시각을 모두 보임
+    _, body, alerts = sprint.weekly_message(s)
+    assert "토스 보유 조회 실패" in alerts and "진척 계산 보류" in body and "%" not in body

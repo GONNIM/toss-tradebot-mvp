@@ -48,7 +48,7 @@ function Progress({ s }: { s: SprintSummary }) {
       <div>
         <div className="flex items-baseline justify-between gap-2">
           <span className="text-2xl font-bold tabular-nums">{s.progress.pct === null ? "—" : `${s.progress.pct.toFixed(1)}%`}</span>
-          <span className="text-sm text-muted-foreground tabular-nums">{won(s.total)} / 목표 {won(s.goal_amount)}</span>
+          <span className="text-sm text-muted-foreground tabular-nums">{s.partial ? "토스 조회 실패 · 합계 보류" : `${won(s.total)} / 목표 ${won(s.goal_amount)}`}</span>
         </div>
         <div className="mt-1 h-3 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
           <div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
@@ -58,6 +58,7 @@ function Progress({ s }: { s: SprintSummary }) {
       <div className="border-t border-border pt-2">
         <p className="text-sm font-medium">예상 도달 (매달 {won(s.monthly_plan)} 넣는다고 가정)</p>
         <ul className="mt-1 space-y-2">
+          {s.partial && <li className="text-sm text-warn">{s.partial_note ?? "토스 조회 실패로 계산하지 않았습니다."}</li>}
           {s.projection.map((p) => (
             <li key={p.rate_pct}>
               <div className="text-sm"><span className="font-semibold tabular-nums">연 {p.rate_pct}% 가정</span> · {monthsText(p.months, p.date)}</div>
@@ -208,7 +209,9 @@ function Advice({ s }: { s: SprintSummary }) {
         {a.lines.map((l) => (
           <li key={l.bucket} className="text-sm">
             <span className="font-medium">{l.bucket}</span>{" "}
-            <span className="tabular-nums text-muted-foreground">현재 {l.current_pct}% · 목표 {l.target_pct}% · 차이 {l.diff_pct > 0 ? "+" : ""}{l.diff_pct}%p</span>
+            {l.diff_pct !== null && l.current_pct !== null && (
+              <span className="tabular-nums text-muted-foreground">현재 {l.current_pct}% · 목표 {l.target_pct}% · 차이 {l.diff_pct > 0 ? "+" : ""}{l.diff_pct}%p</span>
+            )}
             <span className="block text-muted-foreground">{l.text}</span>
           </li>
         ))}

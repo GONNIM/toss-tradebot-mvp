@@ -22,6 +22,9 @@ logger = logging.getLogger(__name__)
 
 UNCLASSIFIED = "미분류"
 ESTIMATE_NOTE = "추정 · 보장 아님"
+# 합계(토스 보유 + ISA 캡처)에 들어가지 않아 비중을 잴 수 없는 묶음 · 지시 문장을 내지 않는다
+UNMEASURABLE_BUCKETS = ("현금",)
+TOSS_FAIL_NOTE = "토스 보유 조회에 실패해 합계가 불완전합니다. 진척 · 도달 · 비중 · 권고는 내지 않습니다."
 STALE_CAPTURE_DAYS = 14
 
 # 공격형 목표 비중 기본값 (묶음 이름만 · 합 100) · 사용자 결정 12/06 ㉠ · sprint_settings 에서 바꿀 수 있다
@@ -227,6 +230,10 @@ def build_advice(weights: list[dict], target: dict[str, float], has_unclassified
     cur = {w["bucket"]: (w["pct"] or 0.0) for w in weights}
     lines = []
     for b, tgt in target.items():
+        if b in UNMEASURABLE_BUCKETS:
+            lines.append({"bucket": b, "current_pct": None, "target_pct": tgt, "diff_pct": None,
+                          "text": f"잴 수 없음({b}은 합계에 없음)"})
+            continue
         c = cur.get(b, 0.0)
         diff = round(c - tgt, 1)
         if abs(diff) < 1.0:
@@ -286,22 +293,30 @@ def compute_summary(*, cfg: dict, toss_items: Optional[list[dict]], toss_as_of: 
     total = (toss_total or 0.0) + (isa_total or 0.0)
     goal = float(cfg["goal_amount"])
     monthly = float(cfg["monthly_plan"])
-    oldest_basis = [d for d in (toss_as_of, isa_snapshot["captured_at"] if isa_snapshot else None) if d]
-    basis = max(oldest_basis).strftime("%Y-%m-%d %H:%M") if oldest_basis else "기준 시각 없음"
-    weights = bucket_weights(positions, mapping, total)
-    rules = rule_violations(positions, mapping, total, cfg)
+    toss_ok = toss_items is not None
+    toss_txt = toss_as_of.strftime("%Y-%m-%d %H:%M") if toss_as_of else "없음"
+    isa_txt = isa_snapshot["captured_at"].strftime("%Y-%m-%d %H:%M") if isa_snapshot else "없음"
+    basis = f"토스 {toss_txt} · ISA 캡처 {isa_txt} (원천마다 시각이 다름)"
+    if toss_ok:
+        weights = bucket_weights(positions, mapping, total)
+        rules = rule_violations(positions, mapping, total, cfg)
+    else:   # 토스 조회 실패 · ISA 만의 합계로 비중 · 규칙을 내지 않는다
+        weights = []
+        rules = {"violations": [], "pending": [TOSS_FAIL_NOTE]}
     has_unclassified = any(w["bucket"] == UNCLASSIFIED for w in weights)
     cap_age = (today - isa_snapshot["captured_at"].date()).days if isa_snapshot else None
     return {
         "goal_amount": goal, "monthly_plan": monthly,
         "total": total,
         "progress": {
-            "pct": round(total / goal * 100, 2) if goal > 0 else None,
+            "pct": round(total / goal * 100, 2) if (goal > 0 and toss_ok) else None,
             "formula": "진척 % = (토스 보유 평가 + ISA 캡처 평가 합계) ÷ 목표 금액 × 100",
             "assumption": "토스 주문 가능 금액과 ISA 예수금(현금)은 캡처 · 보유 조회에 없어 합계에서 빠집니다.",
             "as_of": basis, "note": ESTIMATE_NOTE,
         },
-        "projection": build_projection(total, monthly, goal, list(cfg["rates_pct"]), today, basis),
+        "partial": not toss_ok,
+        "partial_note": None if toss_ok else TOSS_FAIL_NOTE,
+        "projection": build_projection(total, monthly, goal, list(cfg["rates_pct"]), today, basis) if toss_ok else [],
         "accounts": {
             "toss": {"total": toss_total, "as_of": toss_as_of.strftime("%Y-%m-%d %H:%M") if toss_as_of else None,
                      "ok": toss_items is not None},
@@ -312,7 +327,8 @@ def compute_summary(*, cfg: dict, toss_items: Optional[list[dict]], toss_as_of: 
         "isa_room": isa_year_status(isa_snapshot, today),
         "isa_lock": isa_lock_status(isa_snapshot, today),
         "weights": weights, "rules": rules,
-        "advice": build_advice(weights, cfg["target_weights"], has_unclassified),
+        "advice": (build_advice(weights, cfg["target_weights"], has_unclassified) if toss_ok
+                   else {**build_advice([], {}, False), "extra": [TOSS_FAIL_NOTE]}),
         "unclassified": sorted({p["name"] for p in positions if classify(p["name"], mapping)[0] == UNCLASSIFIED}),
     }
 
@@ -469,12 +485,14 @@ def weekly_message(summary: dict) -> tuple[str, str, list[str]]:
         alerts.append("ISA 캡처 없음")
     if not summary["accounts"]["toss"]["ok"]:
         alerts.append("토스 보유 조회 실패")
-    if summary["rules"]["pending"]:
+    if summary["rules"]["pending"] and summary["accounts"]["toss"]["ok"]:
         alerts.append("묶음 분류 보류")
     pct = summary["progress"]["pct"]
-    pct_text = f"{pct:.1f}%" if pct is not None else "계산 못함"
     title = at.title("system", "1억-Sprint 주간 점검", "📈")
-    lines = [f"진척 {pct_text} (추정 · 보장 아님 · 토스 보유와 ISA 캡처 합계 기준)"]
+    if pct is None or not summary["accounts"]["toss"]["ok"]:   # 토스 조회 실패 · 불완전한 합계의 진척 %를 보내지 않는다
+        lines = ["진척 계산 보류 (토스 보유 조회 실패)"]
+    else:
+        lines = [f"진척 {pct:.1f}% (추정 · 보장 아님 · 토스 보유와 ISA 캡처 합계 기준)"]
     lines.append("경보: " + (" · ".join(alerts) if alerts else "없음"))
     return title, "\n".join(lines), alerts
 
