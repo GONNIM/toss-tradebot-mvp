@@ -1,6 +1,5 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { MergedTabs } from "@/components/layout/MergedTabs";
 
 // 1025-06 · 「내 계좌」 — 내 증권 계좌로 가는 길 · 토스 실계좌 요약 · 실주문 안전 한 줄 · 미국 종목 토스 주소 확인.
@@ -18,6 +17,8 @@ import { AdminSessionBar } from "@/components/admin/AdminSessionBar";
 import { usdPnlText /* , wonConvertText */ } from "@/lib/holdings-swing";
 import { HoldingSwing } from "@/components/account/HoldingSwing";
 import { PositionPlans } from "@/components/account/PositionPlans";
+import { LossTab } from "@/components/account/LossTab";
+import { VipConfigPanels } from "@/components/vip/VipConfigPanels";
 import { IsaPanel, SprintOverview } from "@/components/account/SprintPanel";
 import { TossSummary } from "@/components/account/TossSummary";
 import { BROKER_LABEL, SEARCH_LABEL, TOSS_ACCOUNT, TOSS_HOME, friendlyError } from "@/lib/broker-link";
@@ -273,6 +274,11 @@ function TossTab() {
             <HoldingsTable isAdmin={isAdmin} />
           </Card>
           <PositionPlans isAdmin={isAdmin} />
+          {/* 1206-01 ㉡ ① · 옛 「VIP 감시」 탭의 설정 종목 칸 (네이버 실시간 가격 · 로그인 화면에만) · 알림 링크가 여기로 온다 */}
+          <section id="vip-watch" className="scroll-mt-20 space-y-3 rounded-lg border border-border bg-card p-4" aria-label="설정 종목 감시">
+            <h2 className="text-base font-semibold">설정 종목 감시</h2>
+            {isAdmin ? <VipConfigPanels /> : <p className="text-sm text-muted-foreground">로그인하면 설정 종목 감시 화면이 보입니다.</p>}
+          </section>
           <Card title="실주문 안전">
             <SafetyLine />
           </Card>
@@ -288,9 +294,9 @@ function TossTab() {
   );
 }
 
-// ─── 1120-01 단계 3 · /vip 를 계좌 화면 탭으로 합침 ───
-// 옛 주소는 그대로 자기 화면을 그린다 (알림 링크 보호). 여기서는 같은 컴포넌트를 탭으로 불러 그린다 (복사 없음).
-const VipTab = dynamic(() => import("../vip/page"), { loading: () => <p className="text-sm text-muted-foreground">불러오는 중…</p> });
+function LossTabScreen() {
+  return <AccountShell>{(isAdmin) => <LossTab isAdmin={isAdmin} />}</AccountShell>;
+}
 
 export default function AccountPage() {
   return (
@@ -300,7 +306,8 @@ export default function AccountPage() {
         { key: "account", label: "1억 모으기", render: () => <SprintTab /> },
         { key: "toss", label: "토스증권", render: () => <TossTab /> },
         { key: "isa", label: "카카오 ISA", render: () => <IsaTab /> },
-        { key: "vip", label: "VIP 감시", render: () => <VipTab /> },
+        // 1206-01 ㉡ ① · 옛 ?view=vip 도 이 탭으로 (aliases)
+        { key: "loss", label: "손실 종목", aliases: ["vip"], render: () => <LossTabScreen /> },
       ]}
     />
   );

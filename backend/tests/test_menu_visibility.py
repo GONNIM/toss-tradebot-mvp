@@ -197,7 +197,7 @@ def _src(rel: str) -> str:
 
 # 받을 화면 → 탭으로 불러 그리는 원래 화면 (dynamic import 경로)
 _MERGES = {
-    "app/account/page.tsx": ['import("../vip/page")'],
+    "app/account/page.tsx": [],   # 1206-01 ㉡ ① · /vip 화면을 없애고(옛 주소는 redirect) 손실 종목 탭을 직접 그림
     "app/journal/page.tsx": ['import("../logs/page")'],
     "app/lab/crazy/page.tsx": ['import("../moonshot/page")'],
     "app/influencer/serenity/page.tsx": ['import("./backtest/page")', 'import("./methodology/page")'],
@@ -265,7 +265,7 @@ def test_merged_host_hides_duplicate_nav_row():
     assert "{rowTabs.length > 0 && (" in nav and "{rowTabs.map((t) =>" in nav
     assert "{shownTabs.map((t) =>" not in nav
     # 받을 화면 두 곳이 실제로 MergedTabs 를 그리고, 옛 주소가 그 화면으로 합쳐져 있다
-    for host, old in (("app/account/page.tsx", '"/vip": { href: "/account?view=vip"'), ("app/journal/page.tsx", '"/logs": { href: "/journal?view=logs"')):
+    for host, old in (("app/account/page.tsx", '"/vip": { href: "/account?view=loss"'), ("app/journal/page.tsx", '"/logs": { href: "/journal?view=logs"')):
         assert "<MergedTabs" in _src(host)
         assert old in lib
 

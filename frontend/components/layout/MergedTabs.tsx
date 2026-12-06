@@ -15,6 +15,8 @@ import type { ReactNode } from "react";
 export interface MergedTab {
   key: string;
   label: string;
+  /** 옛 ?view= 값 (탭 이름을 바꿨을 때 옛 주소가 이 탭으로 열리게) */
+  aliases?: string[];
   render: () => ReactNode;
 }
 
@@ -27,8 +29,8 @@ export function MergedTabs({ tabs, label }: { tabs: MergedTab[]; label: string }
 }
 
 /** ?view= 값으로 고른 탭. 모르는 값 · 없으면 첫 탭. */
-export function pickView(tabs: { key: string }[], view: string | null): number {
-  const i = view ? tabs.findIndex((t) => t.key === view) : -1;
+export function pickView(tabs: { key: string; aliases?: string[] }[], view: string | null): number {
+  const i = view ? tabs.findIndex((t) => t.key === view || (t.aliases ?? []).includes(view)) : -1;
   return i >= 0 ? i : 0;
 }
 

@@ -68,6 +68,8 @@ const nextConfig = {
       // 1022-10 2단계 (2026-10-29) · 내 계좌 합침 → /account · 3·4단계에서 다시 옮길 수 있어 임시 (307)
       { source: "/dashboard", destination: "/account", permanent: false },
       { source: "/positions", destination: "/account?view=toss#plan", permanent: false },
+      // 1206-01 ㉡ ① · 옛 /vip 와 알림 링크 → 토스증권 탭의 「설정 종목 감시」 칸 (손실 종목은 /account?view=loss)
+      { source: "/vip", destination: "/account?view=toss#vip-watch", permanent: false },
     ];
   },
 

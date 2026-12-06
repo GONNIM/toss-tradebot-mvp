@@ -100,7 +100,8 @@ def test_every_category_page_exists_in_frontend():
     for key, meta in {**ns.CATEGORIES, **ns.DISPLAY_ONLY}.items():
         if meta.page == "/admin/notifications":
             continue  # Task 6 에서 만듦
-        assert (app / meta.page.strip("/") / "page.tsx").exists(), (key, meta.page)
+        path = meta.page.split("#")[0].split("?")[0]   # 1206-01 · 쪽 이름 뒤 ?view= · #칸 이름은 떼고 화면 파일을 본다
+        assert (app / path.strip("/") / "page.tsx").exists(), (key, meta.page)
 
 
 # ── 최종 검토 반영 (Important 1) · 끌 수 없는 종류는 받는 방식·등급·간격도 고정 ──

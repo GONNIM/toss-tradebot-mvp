@@ -109,7 +109,7 @@ for (const [oldPath, t] of Object.entries(MERGED_INTO)) {
 assert.equal(mergedTarget("/principles/gate-history"), null);
 assert.equal(mergedTarget("/principles/verification")?.href, "/principles/screener?view=verification");
 assert.equal(mergedTarget("/principles")?.href, "/principles/screener?view=charter");
-assert.equal(mergedTarget("/vip")?.href, "/account?view=vip");
+assert.equal(mergedTarget("/vip")?.href, "/account?view=loss");
 
 // 권고 7개를 모두 숨겨도 탭 있는 묶음과 PC 분류마다 보이는 탭이 1개 이상 남는다
 const recMenu: Record<string, boolean> = {};

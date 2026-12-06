@@ -47,7 +47,7 @@ async def test_list_has_all_categories_and_status(client):
     assert set(ns.CATEGORIES) | set(ns.DISPLAY_ONLY) == set(rows)
     vip = rows["vip"]
     assert vip["enabled"] is True and vip["mode"] == "immediate"
-    assert vip["label"] == "VIP 감시" and vip["page"] == "/vip"
+    assert vip["label"] == "VIP 감시" and vip["page"] == "/account?view=toss#vip-watch"
     assert vip["recommended"] == {"resend_minutes": 10080}
     assert vip["last_sent_at"] and vip["last_failed_at"]
     assert vip["last_error"] == "HTTP 400"
