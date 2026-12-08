@@ -3,12 +3,18 @@
 /**
  * 1206-01 · 내 계좌 · 1억-Sprint (1억 모으기 · 카카오 ISA 탭 · 로그인 전용).
  * 토스 보유(실시간 조회) + 카카오페이증권 ISA(앱 캡처 스냅샷) 를 모아 진척 · 예상 도달 · 묶음 비중 · 규칙 위반 · 권고를 보인다.
+ * 1206-01 ㉡ ① 고도화: 영웅 → 지금 할 일 → 시나리오 → 목표 대비 → 점검(접힘) → 믿을 범위 → 접힘 보조 순서 (칸은 SprintHero · SprintHeadline · SprintScenario · SprintWeights · SprintChecks).
  * 사이트는 주문을 넣지 않는다 · 권고 칸에 주문 단추가 없다. 계산 칸마다 식 · 가정 · 기준 시각과 「추정 · 보장 아님」을 붙인다.
  */
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { SprintChecks, SprintTrust } from "@/components/account/SprintChecks";
+import { SprintHeadline } from "@/components/account/SprintHeadline";
+import { SprintHero } from "@/components/account/SprintHero";
+import { SprintScenario } from "@/components/account/SprintScenario";
 import { SprintUpload } from "@/components/account/SprintUpload";
-import { errText, monthsText, sprintApi, won, type BucketRow, type SprintSummary } from "@/lib/sprint";
+import { SprintWeights } from "@/components/account/SprintWeights";
+import { errText, sprintApi, won, type BucketRow, type SprintSummary } from "@/lib/sprint";
 
 const BTN = "min-h-[44px] rounded-full border border-border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50";
 
@@ -32,59 +38,11 @@ function Basis({ formula, assumption, asOf, note }: { formula?: string; assumpti
   );
 }
 
-function Progress({ s }: { s: SprintSummary }) {
-  const qc = useQueryClient();
-  const [plan, setPlan] = useState<string>("");
-  const save = useMutation({
-    mutationFn: (n: number) => sprintApi.setMonthly(n),
-    onSuccess: () => { setPlan(""); void qc.invalidateQueries({ queryKey: ["account", "sprint"] }); },
-  });
-  const pct = s.progress.pct ?? 0;
-  const entered = plan.replace(/,/g, "").trim();
-  const n = Number(entered);
-  const valid = entered !== "" && Number.isFinite(n) && n >= 0;
-  return (
-    <Box title="1억 진척과 예상 도달">
-      <div>
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="text-2xl font-bold tabular-nums">{s.progress.pct === null ? "—" : `${s.progress.pct.toFixed(1)}%`}</span>
-          <span className="text-sm text-muted-foreground tabular-nums">{s.partial ? "토스 조회 실패 · 합계 보류" : `${won(s.total)} / 목표 ${won(s.goal_amount)}`}</span>
-        </div>
-        <div className="mt-1 h-3 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
-          <div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
-        </div>
-      </div>
-      <Basis formula={s.progress.formula} assumption={s.progress.assumption} asOf={s.progress.as_of} note={s.progress.note} />
-      <div className="border-t border-border pt-2">
-        <p className="text-sm font-medium">예상 도달 (매달 {won(s.monthly_plan)} 넣는다고 가정)</p>
-        <ul className="mt-1 space-y-2">
-          {s.partial && <li className="text-sm text-warn">{s.partial_note ?? "토스 조회 실패로 계산하지 않았습니다."}</li>}
-          {s.projection.map((p) => (
-            <li key={p.rate_pct}>
-              <div className="text-sm"><span className="font-semibold tabular-nums">연 {p.rate_pct}% 가정</span> · {monthsText(p.months, p.date)}</div>
-              <Basis formula={p.formula} assumption={p.assumption} asOf={p.as_of} note={p.note} />
-            </li>
-          ))}
-        </ul>
-        <div className="mt-2 flex flex-wrap items-end gap-2">
-          <label className="text-xs text-muted-foreground">매달 넣을 돈 (원)
-            <input inputMode="numeric" value={plan} onChange={(e) => setPlan(e.target.value)} placeholder={String(Math.round(s.monthly_plan))}
-              className="mt-1 block w-40 rounded-lg border border-border bg-background px-2 py-2 text-sm tabular-nums text-foreground" />
-          </label>
-          <button type="button" className={BTN} disabled={!valid || save.isPending} onClick={() => save.mutate(n)}>
-            {save.isPending ? "저장 중…" : "저장"}
-          </button>
-          {save.error && <span className="text-xs text-warn">{errText(save.error)}</span>}
-        </div>
-      </div>
-    </Box>
-  );
-}
-
 function Accounts({ s }: { s: SprintSummary }) {
   const a = s.accounts;
   return (
-    <Box title="계좌별 자산">
+    <details className="rounded-[14px] border border-border bg-card p-4">
+      <summary className="min-h-[44px] cursor-pointer text-base font-semibold leading-[44px]">계좌별 자산</summary>
       <ul className="space-y-1 text-sm">
         <li>
           <span className="font-medium">토스증권</span> · <span className="tabular-nums">{a.toss.ok ? won(a.toss.sum) : "조회 실패"}</span>
@@ -101,7 +59,13 @@ function Accounts({ s }: { s: SprintSummary }) {
         </li>
       </ul>
       <p className="text-xs text-muted-foreground">ISA 예수금(현금)은 캡처에 없어 합계에서 빠집니다.</p>
-    </Box>
+      {s.isa_vs_paid && (
+        <p className="mt-2 text-sm">
+          <span className="font-medium">{s.isa_vs_paid.label}</span> · <span className="tabular-nums">납입 {won(s.isa_vs_paid.paid_total)} · 평가 {won(s.isa_vs_paid.value)} · 차이 {won(s.isa_vs_paid.diff)}</span>
+          <span className="block text-xs text-muted-foreground">{s.isa_vs_paid.note} · 기준 {s.isa_vs_paid.as_of}</span>
+        </p>
+      )}
+    </details>
   );
 }
 
@@ -145,10 +109,10 @@ function BucketEditor({ names }: { names: string[] }) {
   const get = (n: string): BucketRow => draft[n] ?? saved.get(n) ?? { name: n, bucket: "", risk_group: "" };
   const dirty = Object.values(draft).filter((r) => r.bucket.trim() !== "");
   return (
-    <details className="rounded-lg border border-border p-2">
-      <summary className="min-h-[44px] cursor-pointer text-sm font-medium leading-[44px]">「종목 → 묶음」 표 고치기 ({all.length}개 종목)</summary>
+    <details id="sprint-buckets" className="rounded-[14px] border border-border bg-card p-4">
+      <summary className="min-h-[44px] cursor-pointer text-base font-semibold leading-[44px]">「종목 → 묶음」 표 고치기 ({all.length}개 종목)</summary>
       <p className="mt-1 text-xs text-muted-foreground">
-        분류는 모델이 아니라 이 표로만 합니다. 묶음은 목표 비중 이름 중에서 고르고, 위험 묶음은 한 묶음 상한 규칙이 보는 이름입니다(비우면 그 규칙은 보류).
+        분류는 모델이 아니라 이 표로만 합니다. 묶음은 목록에서 고릅니다(목표 비중에 없는 묶음은 「목표 밖」으로 계산합니다). 위험 묶음은 한 묶음 상한 규칙이 보는 이름입니다(비우면 그 규칙은 보류).
       </p>
       <ul className="mt-2 space-y-2">
         {all.map((n) => {
@@ -159,7 +123,13 @@ function BucketEditor({ names }: { names: string[] }) {
               <select className="min-h-[44px] rounded-lg border border-border bg-background px-2 text-sm" value={r.bucket}
                 onChange={(e) => setDraft((d) => ({ ...d, [n]: { ...r, bucket: e.target.value } }))}>
                 <option value="">묶음 고르기</option>
-                {q.data!.buckets.map((b) => <option key={b} value={b}>{b}</option>)}
+                <optgroup label="목표 비중 묶음">
+                  {q.data!.target_buckets.map((b) => <option key={b} value={b}>{b}</option>)}
+                </optgroup>
+                <optgroup label="목표 밖 묶음 (줄이는 쪽으로 봄)">
+                  {q.data!.generic_buckets.filter((b) => !q.data!.target_buckets.includes(b)).map((b) => <option key={b} value={b}>{b}</option>)}
+                </optgroup>
+                <option value="미분류">미분류</option>
               </select>
               <input className="min-h-[44px] rounded-lg border border-border bg-background px-2 text-sm" placeholder="위험 묶음" value={r.risk_group ?? ""}
                 onChange={(e) => setDraft((d) => ({ ...d, [n]: { ...r, risk_group: e.target.value } }))} />
@@ -175,40 +145,14 @@ function BucketEditor({ names }: { names: string[] }) {
   );
 }
 
-function Portfolio({ s, names }: { s: SprintSummary; names: string[] }) {
-  const v = s.rules.violations;
-  return (
-    <Box title="포트폴리오 점검">
-      <div>
-        <p className="text-sm font-medium">위험 묶음 비중 (총 자산 대비)</p>
-        <ul className="mt-1 space-y-1">
-          {s.weights.map((w) => (
-            <li key={w.bucket} className="text-sm">
-              <div className="flex justify-between gap-2"><span>{w.bucket}</span><span className="tabular-nums">{w.pct === null ? "—" : `${w.pct.toFixed(1)}%`}</span></div>
-              <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary" style={{ width: `${Math.min(100, w.pct ?? 0)}%` }} /></div>
-            </li>
-          ))}
-        </ul>
-        <Basis formula="묶음 비중 = 그 묶음 종목 평가금액 합 ÷ (토스 보유 + ISA 캡처) 합계" assumption={`분류는 「종목 → 묶음」 표 기준 · 표에 없으면 「미분류」 · 현금 제외`} asOf={s.progress.as_of} />
-      </div>
-      <div className="border-t border-border pt-2">
-        <p className="text-sm font-medium">규칙 위반 (상한은 설정값: 한 종목 {s.settings.max_single_pct}% · 한 묶음 {s.settings.max_bucket_pct}% · 손실 {s.settings.loss_flag_pct}%)</p>
-        {v.length === 0 ? <p className="text-sm text-muted-foreground">지금 넘은 규칙이 없습니다.</p> : (
-          <ul className="mt-1 space-y-1">{v.map((x, i) => <li key={i} className="text-sm text-warn">{x.title} · {x.detail}</li>)}</ul>
-        )}
-        {s.rules.pending.map((m, i) => <p key={i} className="text-xs text-muted-foreground">보류: {m}</p>)}
-      </div>
-      <BucketEditor names={names} />
-    </Box>
-  );
-}
-
 function Advice({ s }: { s: SprintSummary }) {
   const a = s.advice;
   return (
-    <Box title="권고">
+    <details className="rounded-[14px] border border-border bg-card p-4">
+      <summary className="min-h-[44px] cursor-pointer text-base font-semibold leading-[44px]">권고 자세히</summary>
       <p className="text-xs font-semibold text-warn">{a.head}</p>
-      <ul className="space-y-1">
+      {a.suppressed && <p className="text-sm text-warn">묶음 줄을 보류했습니다.</p>}
+      <ul className="mt-1 space-y-1">
         {a.lines.map((l) => (
           <li key={l.bucket} className="text-sm">
             <span className="font-medium">{l.bucket}</span>{" "}
@@ -219,12 +163,14 @@ function Advice({ s }: { s: SprintSummary }) {
           </li>
         ))}
       </ul>
+      {a.withheld > 0 && <p className="text-xs text-muted-foreground">미분류가 부족분을 채울 수 있어 「적습니다」 줄 {a.withheld}개는 내지 않았습니다.</p>}
       {a.extra.map((t, i) => <p key={i} className="text-sm text-warn">{t}</p>)}
-      <p className="text-sm">{a.order}</p>
+      {a.new_money_note && <p className="mt-1 text-sm">{a.new_money_note}</p>}
+      <p className="mt-1 text-sm">{a.order}</p>
       <p className="text-xs text-muted-foreground">{a.note}</p>
-      <Basis formula={a.formula} assumption="목표 비중은 설정값(공격형 기본 · 서버 DB)" asOf={s.progress.as_of} />
+      <p className="text-xs text-muted-foreground">{a.formula} · 기준 {s.progress.as_of} · 추정 · 보장 아님</p>
       <p className="text-xs text-muted-foreground">이 칸에는 주문 단추가 없습니다. 실제 주문은 증권사 화면에서 직접 하십시오.</p>
-    </Box>
+    </details>
   );
 }
 
@@ -285,9 +231,14 @@ export function SprintOverview({ isAdmin }: { isAdmin: boolean }) {
       <Status q={q} />
       {q.data && (
         <>
-          <Progress s={q.data} />
+          <SprintHero s={q.data} />
+          <SprintHeadline s={q.data} onRetry={() => { void q.refetch(); }} />
+          <SprintScenario key={`${q.data.monthly_plan}`} s={q.data} />
+          <SprintWeights s={q.data} />
+          <SprintChecks s={q.data} />
+          <SprintTrust s={q.data} />
           <Accounts s={q.data} />
-          <Portfolio s={q.data} names={q.data.unclassified} />
+          <BucketEditor names={q.data.unclassified} />
           <Advice s={q.data} />
         </>
       )}

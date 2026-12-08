@@ -26,7 +26,7 @@ function Judgment({ i, j }: { i: LossItem; j: NonNullable<LossResponse["judgment
       {i.cleanup_rank !== null && (
         <p className="text-xs text-muted-foreground">
           정리 순서 {i.cleanup_rank}번째
-          {i.bucket_diff_pct !== null && ` · 묶음 비중 목표 대비 ${i.bucket_diff_pct > 0 ? "+" : ""}${i.bucket_diff_pct}%p`}
+          {i.off_target ? " · 목표에 없는 묶음" : i.bucket_diff_pct !== null ? ` · 묶음 비중 목표 대비 ${i.bucket_diff_pct > 0 ? "+" : ""}${i.bucket_diff_pct}%p` : ""}
         </p>
       )}
       {i.replacements.length > 0 && (
@@ -58,7 +58,7 @@ function Card({ i, j }: { i: LossItem; j: NonNullable<LossResponse["judgment"]> 
           ) : (
             <span className={`text-lg font-bold tabular-nums ${tone}`}>{lossPctText(i.loss_pct)}</span>
           )}
-          <p className="text-xs tabular-nums text-muted-foreground">전체 보유 대비 비중 {weightText(i.weight_pct)}</p>
+          <p className="text-xs tabular-nums text-muted-foreground">비중 {weightText(i.weight_pct)}</p>
         </div>
       </div>
       {i.violations.length > 0 && (
@@ -103,7 +103,7 @@ export function LossTab({ isAdmin }: { isAdmin: boolean }) {
         <ul className="space-y-3">{d.items.map((i) => <Card key={i.key} i={i} j={j} />)}</ul>
       )}
       <ul className="space-y-0.5 text-xs text-muted-foreground">
-        {d.denominator && <li>{d.denominator}</li>}
+        {d.denominator && <li>{d.denominator}{d.basis && !d.basis.includes_cash ? ` · ${d.basis.cash_note}` : ""}</li>}
         <li>{j.order_rule}</li>
         <li>{j.isa_note}</li>
       </ul>
