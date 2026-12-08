@@ -78,6 +78,7 @@ class SettingsIn(BaseModel):
     max_bucket_pct: Optional[float] = Field(default=None, gt=0, le=100)
     loss_flag_pct: Optional[float] = Field(default=None, ge=-100, lt=0)
     target_weights: Optional[dict[str, float]] = None
+    unclassified_gate_pct: Optional[float] = Field(default=None, gt=0, le=100)   # 미분류 보류 문턱 (기본 10)
 
     @field_validator("target_weights")
     @classmethod
@@ -124,7 +125,8 @@ async def get_buckets():
         _, holdings = await sprint.latest_snapshot(session)
     return {"ok": True, "rows": [{"name": n, **v} for n, v in sorted(m.items())],
             "isa_names": [h["name"] for h in holdings],
-            "buckets": [*cfg["target_weights"].keys(), sprint.UNCLASSIFIED]}
+            "buckets": sprint.selectable_buckets(cfg["target_weights"]),
+            "target_buckets": list(cfg["target_weights"].keys()), "generic_buckets": list(sprint.GENERIC_BUCKETS)}
 
 
 @router.put("/buckets", dependencies=_AUTH)
@@ -132,6 +134,11 @@ async def put_buckets(body: BucketsIn):
     from backend.services.models import SprintBucketMap
 
     async with get_session() as session:
+        cfg = await sprint.load_settings(session)
+        allowed = set(sprint.selectable_buckets(cfg["target_weights"]))
+        bad = sorted({r.bucket for r in body.rows if r.bucket not in allowed})
+        if bad:   # 오타가 「목표 밖」 묶음으로 조용히 들어가지 않게 목록에 없는 이름은 거부 (Fable 권고 2)
+            raise HTTPException(status_code=422, detail={"message": "묶음 이름이 목록에 없습니다. 목록에서 골라 주십시오.", "invalid": bad})
         for r in body.rows:
             row = await session.get(SprintBucketMap, r.name)
             if row is None:

@@ -131,8 +131,11 @@ async def get_loss_tab():
         _log.warning("[account/loss] 토스 보유 조회 실패: %s", type(exc).__name__)
         return {"ok": False, "error_reason": VIP_TOSS_ERROR, "fetched_at": fetched_at, "items": []}
     rows = real_holdings.parse_items(raw)
+    from backend.services import sprint
+
+    toss_cash = await sprint.fetch_toss_cash(client)   # 1억 탭과 같은 분모 (바깥 호출 1회 늘어남 · 실패하면 현금 제외)
     async with get_session() as session:
-        out = await loss_tab.build_response(session, rows, rate, fetched_at, now_kst)
+        out = await loss_tab.build_response(session, rows, rate, fetched_at, now_kst, toss_cash)
     return {"ok": True, "fetched_at": fetched_at, **out}
 
 
