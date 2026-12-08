@@ -22,6 +22,7 @@ export interface LossItem {
   captured_on: string | null;
   violations: LossViolation[];
   bucket_diff_pct: number | null;
+  off_target?: boolean;
   replacements: string[];
   cleanup_rank: number | null;
 }
@@ -38,6 +39,7 @@ export interface LossResponse {
     turned_note: string; no_order_button: string; isa_note: string;
   };
   denominator?: string;
+  basis?: { name: string; includes_cash: boolean; cash_note: string };
 }
 
 export const LOSS_EMPTY_TEXT = "지금 손실 종목이 없습니다.";

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from datetime import date, datetime, timezone
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
@@ -36,6 +37,11 @@ DEFAULT_TARGET_WEIGHTS: dict[str, float] = {
     "단기채": 10.0,
     "현금": 5.0,
 }
+# 「목표 밖」 묶음 고르기 목록 · 일부러 넓고 일반적인 이름만 둔다 (실제 보유 구성을 드러내지 않음 · Fable 권고 1)
+# 목표 밖 판정은 이 목록이 아니라 「목표 비중 표에 없거나 0 인 묶음」으로 계산한다.
+GENERIC_BUCKETS = ("커버드콜", "업종 테마", "코스닥", "국내 배당", "중장기채", "리츠",
+                   "해외 개별주", "국내 개별주", "원자재", "기타")
+UNCLASSIFIED_GATE_DEFAULT = 10.0   # 미분류 비중이 이 값 이상이면 묶음 줄 · 비중 카드 보류 (사용자 결정 전 Claude 가 정해 둔 값 · 설정 칸)
 DEFAULTS: dict[str, Any] = {
     "goal_amount": 100_000_000,
     "monthly_plan": 0,
@@ -44,6 +50,7 @@ DEFAULTS: dict[str, Any] = {
     "max_bucket_pct": 25.0,     # 한 위험 묶음 상한
     "loss_flag_pct": -30.0,     # 이 손익률 이하면 월 점검 표시
     "rates_pct": [4.0, 8.0, 12.0],
+    "unclassified_gate_pct": UNCLASSIFIED_GATE_DEFAULT,
 }
 REBALANCE_ORDER = "갈아타기 순서(고정 규칙): ① 겹치는 종목 정리 → ② 커버드콜형 정리 → ③ 낙폭 큰 업종 정리 · 한 번에 하지 않고 4주로 나눕니다."
 REBALANCE_NOTE = "종목을 지목한 권고는 운용사 공시 확인 전이라 「추정」입니다. 세무 문장은 「추정 · 조문 미확인」입니다."
@@ -132,19 +139,38 @@ def parse_day(s: Optional[str]) -> Optional[date]:
 
 # ─── 도달 기간 (막음 4) ───────────────────────────────────────────────────────
 
+def monthly_rate(annual_pct: float) -> float:
+    """연 실효 수익률 → 월 수익률 = (1 + 연)^(1/12) − 1 (1206-01 · 이전 「연 ÷ 12」는 실효 연 수익률을 부풀렸다)."""
+    return (1.0 + annual_pct / 100.0) ** (1.0 / 12.0) - 1.0
+
+
 def months_to_goal(current: float, monthly: float, annual_pct: float, goal: float, cap_months: int = 1200) -> Optional[int]:
-    """월 복리 (월 수익률 = 연 ÷ 12) · 매달 말에 monthly 를 넣는다고 가정 · 도달까지 개월 수. 100년 안에 못 닿으면 None."""
+    """월 복리 (월 수익률 = 연 실효에서 환산) · 매달 말에 monthly 를 넣는다고 가정 · 도달까지 개월 수. 100년 안에 못 닿으면 None."""
     if goal <= 0:
         return 0
     if current >= goal:
         return 0
-    r = annual_pct / 100.0 / 12.0
+    r = monthly_rate(annual_pct)
     v = float(current)
     for m in range(1, cap_months + 1):
         v = v * (1 + r) + monthly
         if v >= goal:
             return m
     return None
+
+
+def required_monthly(current: float, goal: float, annual_pct: float, months: int) -> int:
+    """N 개월 안에 goal 에 닿으려면 매달 말 넣어야 하는 돈 (원 · 올림). months_to_goal 과 같은 월 수익률 · 같은 시점(매달 말).
+    식: (목표 − 지금 × (1+r)^N) × r ÷ ((1+r)^N − 1) · r = 0 이면 (목표 − 지금) ÷ N. 화면 TS 식(frontend/lib/sprint.ts)과 같은 값이어야 한다."""
+    if months <= 0 or current >= goal:
+        return 0
+    r = monthly_rate(annual_pct)
+    if r == 0:
+        need = (goal - current) / months
+    else:
+        g = (1 + r) ** months
+        need = (goal - current * g) * r / (g - 1)
+    return max(0, math.ceil(need - 1e-9))
 
 
 def add_months(d: date, months: int) -> date:
@@ -162,12 +188,25 @@ def build_projection(total: float, monthly: float, goal: float, rates: list[floa
             "rate_pct": rate,
             "months": m,
             "date": add_months(today, m).isoformat() if m is not None else None,
-            "formula": "매달 말 [지금 자산 × (1 + 연 수익률 ÷ 12) + 매달 넣을 돈] 을 목표 금액에 닿을 때까지 되풀이",
-            "assumption": f"연 {rate:g}% 는 가정이며 예상이 아닙니다 · 월 복리 · 매달 넣을 돈 고정 · 세금 · 수수료 제외",
+            "formula": "매달 말 [지금 자산 × (1 + 월 수익률) + 매달 넣을 돈] 을 목표 금액에 닿을 때까지 되풀이 · 월 수익률 = (1 + 연 실효 수익률)^(1/12) − 1",
+            "assumption": f"연 실효 {rate:g}% 는 가정이며 예상이 아닙니다 · 월 복리 · 매달 넣을 돈 고정 · 세금 · 수수료 제외",
             "as_of": as_of,
             "note": ESTIMATE_NOTE,
         })
     return out
+
+
+REQUIRED_YEARS = (3, 5, 10)
+
+
+def build_required_monthly(total: float, goal: float, rates: list[float], as_of: str) -> dict:
+    """「N년 안에 닿으려면 매달 얼마」 표 · 0% 선 포함(손실 없는 해만 그리지 않기 · Fable 권고 4). 월 납입이 미정이어도 항상 계산한다."""
+    rs = [0.0] + [float(r) for r in rates if float(r) != 0.0]
+    rows = [{"years": y, "rate_pct": r, "monthly": required_monthly(total, goal, r, y * 12)} for y in REQUIRED_YEARS for r in rs]
+    return {"rows": rows,
+            "formula": "필요한 매달 금액 = (목표 − 지금 자산 × (1+월 수익률)^개월) × 월 수익률 ÷ ((1+월 수익률)^개월 − 1) · 월 수익률 = (1 + 연 실효 수익률)^(1/12) − 1 · 연 0% 는 (목표 − 지금) ÷ 개월",
+            "assumption": "연 수익률은 가정이며 예상이 아닙니다 · 매달 말 넣음 · 세금 · 수수료 제외 · 손실이 나는 해는 계산에 넣지 않았습니다(연 0% 가 가장 낮은 가정)",
+            "as_of": as_of, "note": ESTIMATE_NOTE}
 
 
 # ─── 묶음 비중 · 규칙 위반 · 권고 (막음 4 · 권고 3 · 4) ─────────────────────────────
@@ -189,8 +228,8 @@ def bucket_weights(positions: list[dict], mapping: dict[str, dict], total: float
             for b, v in sorted(sums.items(), key=lambda kv: -kv[1])]
 
 
-def rule_violations(positions: list[dict], mapping: dict[str, dict], total: float, cfg: dict) -> dict:
-    """한 종목 · 한 묶음 · 큰 손실 규칙. 미분류 종목이 있으면 묶음 규칙은 보류로 표시한다."""
+def rule_violations(positions: list[dict], mapping: dict[str, dict], total: float, cfg: dict, basis_name: str = "보유 평가") -> dict:
+    """한 종목 · 한 묶음 · 큰 손실 규칙. 미분류 종목이 있으면 묶음 규칙은 보류로 표시한다. 분모 이름(basis_name)을 문구에 그대로 적는다."""
     single_cap, bucket_cap, loss_flag = cfg["max_single_pct"], cfg["max_bucket_pct"], cfg["loss_flag_pct"]
     items: list[dict] = []
     pending: list[str] = []
@@ -200,7 +239,7 @@ def rule_violations(positions: list[dict], mapping: dict[str, dict], total: floa
         pct = p["value"] / total * 100
         if pct > single_cap:
             items.append({"rule": "single", "title": "한 종목 비중 초과", "subject": p["name"], "value_pct": round(pct, 2),
-                          "limit_pct": single_cap, "detail": f"{p['name']} {pct:.1f}% > 한 종목 상한 {single_cap:g}% (총 자산 대비)"})
+                          "limit_pct": single_cap, "detail": f"{p['name']} {pct:.1f}% > 한 종목 상한 {single_cap:g}% (분모: {basis_name})"})
         pl = p.get("pnl_pct")
         if pl is not None and pl <= loss_flag:
             items.append({"rule": "loss", "title": "큰 손실 종목 월 점검", "subject": p["name"], "value_pct": round(pl, 2),
@@ -217,7 +256,7 @@ def rule_violations(positions: list[dict], mapping: dict[str, dict], total: floa
         pct = v / total * 100
         if pct > bucket_cap:
             items.append({"rule": "bucket", "title": "한 위험 묶음 비중 초과", "subject": g, "value_pct": round(pct, 2),
-                          "limit_pct": bucket_cap, "detail": f"「{g}」 {pct:.1f}% > 한 묶음 상한 {bucket_cap:g}% (총 자산 대비)"})
+                          "limit_pct": bucket_cap, "detail": f"「{g}」 {pct:.1f}% > 한 묶음 상한 {bucket_cap:g}% (분모: {basis_name})"})
     if unclassified:
         pending.append(f"묶음 표에 없는 종목 {len(unclassified)}개가 있어 한 묶음 규칙은 보류입니다.")
     if risk_missing:
@@ -225,29 +264,102 @@ def rule_violations(positions: list[dict], mapping: dict[str, dict], total: floa
     return {"violations": items, "pending": pending}
 
 
-def build_advice(weights: list[dict], target: dict[str, float], has_unclassified: bool) -> dict:
-    """목표 비중 − 지금 비중 · 고정 문구. 주문 단추 없음 · 종목을 지어내지 않는다."""
+def is_off_target(bucket: str, target: dict[str, float]) -> bool:
+    """「목표 밖」 = 목표 비중 표에 없거나 0 인 묶음 (미분류 · 현금 제외). 고정 이름이 아니라 표로 계산한다."""
+    return bucket != UNCLASSIFIED and bucket not in UNMEASURABLE_BUCKETS and float(target.get(bucket, 0) or 0) <= 0
+
+
+def selectable_buckets(target: dict[str, float]) -> list[str]:
+    """묶음 표에서 고를 수 있는 이름 = 목표 비중 묶음 + 일반 「목표 밖」 목록 + 미분류."""
+    return list(dict.fromkeys([*target.keys(), *GENERIC_BUCKETS, UNCLASSIFIED]))
+
+
+OVER_TEXT = "목표보다 {d:.1f}%p 많습니다 · 줄이는 쪽입니다(4주로 나눔)."
+OFF_TEXT = "목표에 없는 묶음 {c:.1f}% · 줄이는 쪽입니다(4주로 나눔)."
+NEW_MONEY_NOTE = "새로 넣을 돈은 부족한 묶음에 먼저 넣는 쪽입니다. 그래도 넘치는 묶음은 줄이는 쪽입니다."
+NO_MONEY_NOTE = ("매달 넣을 돈이 정해지지 않아 새 돈은 쓰지 않습니다. 넘친 묶음 · 목표 밖 묶음에서 부족한 묶음으로 옮기는 쪽으로 봅니다. "
+                 "계좌 사이 이동은 ISA 납입 한도 · 세금 때문에 그대로 되지 않을 수 있습니다 · 세금 계산 안 함 · 추정.")
+
+
+def build_advice(weights: list[dict], target: dict[str, float], has_unclassified: bool, *, unclassified_pct: Optional[float] = None,
+                 gate_pct: float = UNCLASSIFIED_GATE_DEFAULT, monthly: float = 0.0, basis_name: str = "보유 평가",
+                 cash_ok: bool = False) -> dict:
+    """목표 비중 − 지금 비중 · 고정 문구. 주문 단추 없음 · 종목을 지어내지 않는다.
+    미분류 두 단계: ≥ 문턱이면 줄 전체 보류 · 0 < 미분류 < 문턱이면 「적습니다」는 부족분 > 미분류 일 때만 · 줄마다 흔들림 폭을 적는다."""
     cur = {w["bucket"]: (w["pct"] or 0.0) for w in weights}
-    lines = []
+    u = float(unclassified_pct if unclassified_pct is not None else cur.get(UNCLASSIFIED, 0.0))
+    head = {"head": ADVICE_HEAD, "order": REBALANCE_ORDER, "note": REBALANCE_NOTE, "unclassified_pct": round(u, 1), "gate_pct": gate_pct,
+            "formula": f"차이 = 지금 비중 − 목표 비중 · 분모: {basis_name} · ISA 예수금은 빠져 있습니다"}
+    if u >= gate_pct and weights:
+        return {**head, "lines": [], "suppressed": True, "withheld": 0, "new_money_note": None,
+                "extra": [f"묶음 표에 없는 종목이 {u:.1f}%라 묶음 비교를 보류합니다(문턱 {gate_pct:g}%). 「종목 → 묶음」 표를 먼저 채우십시오."]}
+    uncertain = f" · 미분류 {u:.1f}% 때문에 최대 {u:.1f}%p 달라질 수 있음" if u > 0 else ""
+    lines: list[dict] = []
+    withheld = 0
     for b, tgt in target.items():
+        if b not in UNMEASURABLE_BUCKETS and float(tgt or 0) <= 0:
+            continue   # 목표 0 인 묶음은 아래 「목표 밖」 줄이 맡는다
         if b in UNMEASURABLE_BUCKETS:
-            lines.append({"bucket": b, "current_pct": None, "target_pct": tgt, "diff_pct": None,
-                          "text": f"잴 수 없음({b}은 합계에 없음)"})
+            if cash_ok:
+                c = cur.get(b, 0.0)
+                diff = round(c - tgt, 1)
+                note = "목표보다 많습니다" if diff >= 1.0 else "목표와 비교하지 않습니다(ISA 예수금이 빠져 적게 보일 수 있음)"
+                lines.append({"bucket": b, "kind": "cash", "current_pct": round(c, 1), "target_pct": tgt, "diff_pct": diff,
+                              "text": f"토스 현금만 {c:.1f}% · ISA 예수금 빠짐 · {note}"})
+            else:
+                lines.append({"bucket": b, "kind": "cash", "current_pct": None, "target_pct": tgt, "diff_pct": None,
+                              "text": f"잴 수 없음({b}은 합계에 없음)"})
             continue
         c = cur.get(b, 0.0)
         diff = round(c - tgt, 1)
         if abs(diff) < 1.0:
             action = "목표에 가깝습니다."
         elif diff > 0:
-            action = f"목표보다 {diff:.1f}%p 많습니다. 줄이십시오(4주로 나눔)."
+            action = OVER_TEXT.format(d=diff)
         else:
-            action = f"목표보다 {abs(diff):.1f}%p 적습니다. 새로 넣을 돈은 이 묶음에 먼저 넣으십시오."
-        lines.append({"bucket": b, "current_pct": round(c, 1), "target_pct": tgt, "diff_pct": diff, "text": action})
+            if u > 0 and abs(diff) <= u:   # 미분류가 부족분을 모두 채울 수 있어 방향을 알 수 없다
+                withheld += 1
+                continue
+            action = f"목표보다 {abs(diff):.1f}%p 적습니다."
+            if monthly > 0:
+                action += " 새로 넣을 돈은 이 묶음에 먼저 넣는 쪽입니다."
+        lines.append({"bucket": b, "kind": "target", "current_pct": round(c, 1), "target_pct": tgt, "diff_pct": diff, "text": action + uncertain})
+    for b, c in cur.items():   # 목표 밖 묶음 (목표 표에 없거나 0)
+        if b in target and float(target.get(b) or 0) > 0:
+            continue
+        if not is_off_target(b, target) or c <= 0:
+            continue
+        lines.append({"bucket": b, "kind": "off_target", "current_pct": round(c, 1), "target_pct": 0.0, "diff_pct": round(c, 1),
+                      "text": OFF_TEXT.format(c=c) + uncertain})
     extra = []
-    if has_unclassified:
+    if has_unclassified or u > 0:
         extra.append("묶음 표에 없는 종목이 있어 비중 비교가 부정확합니다. 「종목 → 묶음」 표를 먼저 채우십시오.")
-    return {"head": ADVICE_HEAD, "lines": lines, "extra": extra, "order": REBALANCE_ORDER, "note": REBALANCE_NOTE,
-            "formula": "차이 = 지금 비중 − 목표 비중 (총 자산 대비 %) · 현금과 ISA 예수금은 합계에 빠져 있습니다"}
+    return {**head, "lines": lines, "suppressed": False, "withheld": withheld, "extra": extra,
+            "new_money_note": NEW_MONEY_NOTE if monthly > 0 else NO_MONEY_NOTE}
+
+
+def build_concentration(positions: list[dict], mapping: dict[str, dict], denominator: float) -> Optional[dict]:
+    """상위 1 · 상위 5 종목 비중과 위험 묶음별 합 (이름 기준 · 두 계좌 같은 종목 합산은 하지 않음). 위험 묶음이 빈 종목이 있으면 합은 보류."""
+    if denominator <= 0 or not positions:
+        return None
+    vals = sorted((p["value"] for p in positions), reverse=True)
+    groups: dict[str, float] = {}
+    missing = 0
+    for p in positions:
+        bucket, g = classify(p["name"], mapping)
+        if bucket == UNCLASSIFIED or not g:
+            missing += 1
+        elif g:
+            groups[g] = groups.get(g, 0.0) + p["value"]
+    pending = missing > 0
+    return {
+        "top1_pct": round(vals[0] / denominator * 100, 1), "top5_pct": round(sum(vals[:5]) / denominator * 100, 1),
+        "risk_groups": None if pending else [{"group": g, "pct": round(v / denominator * 100, 1)}
+                                             for g, v in sorted(groups.items(), key=lambda kv: -kv[1])],
+        "risk_groups_pending": pending,
+        "pending_note": f"위험 묶음이 비어 있거나 미분류인 종목 {missing}개가 있어 위험 묶음별 합은 보류합니다." if pending else None,
+        "note": "종목 이름 기준 · 두 계좌에 나뉜 같은 종목은 합치지 않음 · ETF 속 겹침은 보지 않음 · 추정 · 보장 아님",
+    }
 
 
 # ─── 합계 요약 (순수 함수) ─────────────────────────────────────────────────────
@@ -295,22 +407,47 @@ def compute_summary(*, cfg: dict, toss_items: Optional[list[dict]], toss_as_of: 
         pl = (h["pnl"] / cost * 100) if (h.get("pnl") is not None and cost > 0) else None
         positions.append({"name": h["name"], "value": h["value"], "pnl_pct": pl, "source": "isa"})
     cash_ok = toss_cash is not None
-    holdings_total = (toss_total or 0.0) + (isa_total or 0.0)   # 비중 · 규칙의 분모 (현금 제외)
+    toss_ok = toss_items is not None
+    holdings_total = (toss_total or 0.0) + (isa_total or 0.0)
+    cash_in = (toss_cash or 0.0) if (cash_ok and toss_ok) else 0.0
     total = holdings_total + (toss_cash or 0.0)                  # 진척 · 도달 합계 (토스 현금 포함)
+    denominator = holdings_total + cash_in                       # 비중 · 규칙의 분모 = 보유 평가 + 토스 주문 가능 현금(조회 성공 때)
+    includes_cash = cash_in > 0 or (cash_ok and toss_ok)
+    basis_name = "보유 평가 + 토스 주문 가능 현금" if includes_cash else "보유 평가(토스 현금 제외)"
+    weights_basis = {"name": basis_name, "value": denominator, "includes_cash": includes_cash,
+                     "cash_note": "토스 현금만 · ISA 예수금 빠짐" if includes_cash else TOSS_CASH_FAIL_NOTE + " · ISA 예수금 빠짐",
+                     "text": f"비중 = 평가금액 ÷ ({basis_name}) · ISA 예수금 빠짐 · 추정 · 보장 아님"}
     goal = float(cfg["goal_amount"])
     monthly = float(cfg["monthly_plan"])
-    toss_ok = toss_items is not None
+    gate = float(cfg.get("unclassified_gate_pct", UNCLASSIFIED_GATE_DEFAULT))
     toss_txt = toss_as_of.strftime("%Y-%m-%d %H:%M") if toss_as_of else "없음"
     isa_txt = isa_snapshot["captured_at"].strftime("%Y-%m-%d %H:%M") if isa_snapshot else "없음"
     basis = f"토스 {toss_txt} · ISA 캡처 {isa_txt} (원천마다 시각이 다름)"
+    target = cfg["target_weights"]
     if toss_ok:
-        weights = bucket_weights(positions, mapping, holdings_total)
-        rules = rule_violations(positions, mapping, holdings_total, cfg)
+        weights = bucket_weights(positions, mapping, denominator)
+        if includes_cash and denominator > 0:   # 토스 현금은 「현금」 묶음에 더한다 (규칙 판정 대상 종목은 아님)
+            cash_pct = round(cash_in / denominator * 100, 2)
+            hit = next((w for w in weights if w["bucket"] == "현금"), None)
+            if hit:
+                hit["value"] += cash_in
+                hit["pct"] = round(hit["value"] / denominator * 100, 2)
+            else:
+                weights.append({"bucket": "현금", "value": cash_in, "pct": cash_pct})
+            weights.sort(key=lambda w: -w["value"])
+        rules = rule_violations(positions, mapping, denominator, cfg, basis_name)
     else:   # 토스 조회 실패 · ISA 만의 합계로 비중 · 규칙을 내지 않는다
         weights = []
         rules = {"violations": [], "pending": [TOSS_FAIL_NOTE]}
     has_unclassified = any(w["bucket"] == UNCLASSIFIED for w in weights)
+    unclassified_pct = next((w["pct"] or 0.0 for w in weights if w["bucket"] == UNCLASSIFIED), 0.0)
     cap_age = (today - isa_snapshot["captured_at"].date()).days if isa_snapshot else None
+    if toss_ok:
+        advice = build_advice(weights, target, has_unclassified, unclassified_pct=unclassified_pct, gate_pct=gate, monthly=monthly,
+                              basis_name=basis_name, cash_ok=includes_cash)
+    else:
+        advice = {**build_advice([], {}, False), "extra": [TOSS_FAIL_NOTE], "new_money_note": None}
+    isa_paid = isa_snapshot.get("paid_total") if isa_snapshot else None
     return {
         "goal_amount": goal, "monthly_plan": monthly,
         "total": total,
@@ -323,6 +460,17 @@ def compute_summary(*, cfg: dict, toss_items: Optional[list[dict]], toss_as_of: 
         "partial": not toss_ok,
         "partial_note": None if toss_ok else TOSS_FAIL_NOTE,
         "projection": build_projection(total, monthly, goal, list(cfg["rates_pct"]), today, basis) if toss_ok else [],
+        "required_monthly": build_required_monthly(total, goal, list(cfg["rates_pct"]), basis) if toss_ok else None,
+        "weights_basis": weights_basis,
+        "unclassified_pct": round(unclassified_pct, 1),
+        "unclassified_gate": {"gate_pct": gate, "suppressed": bool(toss_ok and has_unclassified and unclassified_pct >= gate)},
+        "off_target_buckets": [w["bucket"] for w in weights if is_off_target(w["bucket"], target) and (w["pct"] or 0) > 0],
+        "concentration": build_concentration(positions, mapping, denominator) if toss_ok else None,
+        # ISA 납입 원금 대비 평가 · 「손익」이 아니다 (예수금 · 출금 · 분배금 미반영) · 영웅 숫자 · 지금 할 일에 쓰지 않는다
+        "isa_vs_paid": ({"paid_total": isa_paid, "value": isa_total, "diff": isa_total - isa_paid, "as_of": isa_txt,
+                         "label": "ISA 납입 원금 대비 평가",
+                         "note": "ISA 예수금 빠짐 · 출금 · 분배금 미반영 · 손익이 아닌 참고 값 · 추정 · 보장 아님"}
+                        if (isa_snapshot and isa_paid is not None and isa_total is not None) else None),
         "accounts": {
             "toss": {"total": toss_total, "sum": (toss_total + toss_cash) if (toss_total is not None and cash_ok) else toss_total,
                      "cash": toss_cash, "cash_ok": cash_ok,
@@ -341,8 +489,7 @@ def compute_summary(*, cfg: dict, toss_items: Optional[list[dict]], toss_as_of: 
         "weights": weights, "rules": rules,
         # 1206-01 ㉡ ① · 주간 점검용 손실 종목 수 (토스 + ISA · 개수만 · 금액 없음)
         "loss_count": sum(1 for p in positions if p.get("pnl_pct") is not None and p["pnl_pct"] < 0),
-        "advice": (build_advice(weights, cfg["target_weights"], has_unclassified) if toss_ok
-                   else {**build_advice([], {}, False), "extra": [TOSS_FAIL_NOTE]}),
+        "advice": advice,
         "unclassified": sorted({p["name"] for p in positions if classify(p["name"], mapping)[0] == UNCLASSIFIED}),
     }
 
@@ -513,7 +660,7 @@ async def build_summary(session, now_kst: Optional[datetime] = None, toss_client
     toss_cash = await fetch_toss_cash(toss_client) if toss_items is not None else None
     out = compute_summary(cfg=cfg, toss_items=toss_items, toss_as_of=toss_at, isa_snapshot=snap, isa_holdings=holdings,
                           mapping=mapping, today=now_kst.date(), toss_cash=toss_cash)
-    out["settings"] = {k: cfg[k] for k in ("max_single_pct", "max_bucket_pct", "loss_flag_pct", "target_weights")}
+    out["settings"] = {k: cfg[k] for k in ("max_single_pct", "max_bucket_pct", "loss_flag_pct", "target_weights", "rates_pct", "unclassified_gate_pct")}
     return out
 
 

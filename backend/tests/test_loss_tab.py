@@ -190,3 +190,42 @@ def test_vip_watch_card_is_login_only_and_new_route_has_token_dependency():
     src = (ROOT / "backend/api/routes/account.py").read_text(encoding="utf-8")
     assert re.search(r'@router\.get\("/loss", dependencies=\[Depends\(require_sniper_token\)\]\)', src)
     assert real_holdings is not None
+
+
+# ─── 1206-01 ㉡ ① 고도화: 같은 분모 · 목표 밖 먼저 ──────────────────────────────
+
+def test_loss_weight_equals_sprint_weight_with_cash_and_basis_is_shared():
+    kw = dict(cfg=CFG, toss_items=[{k: i[k] for k in ("name", "value", "pnl_pct")} for i in _items()],
+              toss_as_of=datetime(2026, 12, 7, 9, 0), isa_snapshot=SNAP, isa_holdings=ISA, mapping=MAP, today=date(2026, 12, 7))
+    for cash in (None, 700_000.0):
+        s = sprint.compute_summary(**kw, toss_cash=cash)
+        out = loss_tab.build_loss(summary=s, items=_items(), tabs=[], isa_holdings=ISA, mapping=MAP)
+        denom = s["weights_basis"]["value"]
+        assert out["items"][0]["weight_pct"] == round(400_000.0 / denom * 100, 2)
+        assert out["basis"]["includes_cash"] is (cash is not None) and out["denominator"] == s["weights_basis"]["text"]
+        assert "4100000" not in str(out) and "4800000" not in str(out)
+    # 두 탭 같은 종목 비중: 1억 탭의 위반 문구 퍼센트와 손실 탭 비중이 같은 분모
+    assert sprint.compute_summary(**kw, toss_cash=700_000.0)["weights_basis"]["value"] == 4_800_000.0
+
+
+def test_cleanup_order_off_target_first_then_over_then_loss_pct():
+    mp = {**MAP, "가짜토스A": {"bucket": "커버드콜", "risk_group": "기타위험"}}
+    items = [{**_items()[0], "pnl_pct": -5.0}, {**_items()[1], "pnl_pct": -30.0}]   # A(목표 밖 · −5%) · B(넘친 묶음 · −30%)
+    isa = [{**ISA[0], "pnl": -10_000.0}, ISA[1]]
+    s = sprint.compute_summary(cfg={**CFG, "unclassified_gate_pct": 99.0}, toss_items=[{k: i[k] for k in ("name", "value", "pnl_pct")} for i in items],
+                               toss_as_of=datetime(2026, 12, 7, 9, 0), isa_snapshot=SNAP, isa_holdings=isa, mapping=mp, today=date(2026, 12, 7))
+    assert "커버드콜" in s["off_target_buckets"]
+    out = loss_tab.build_loss(summary=s, items=items, tabs=[], isa_holdings=isa, mapping=mp)
+    by = {i["name"]: i for i in out["items"]}
+    assert by["가짜토스A"]["off_target"] is True and by["가짜토스A"]["cleanup_rank"] == 1   # 손실이 더 작아도 목표 밖이 먼저
+    assert "목표 비중 표에 없는 묶음" in out["judgment"]["order_rule"]
+
+
+def test_cleanup_order_uses_off_target_even_when_gate_suppresses_lines():
+    mp = {**MAP, "가짜토스A": {"bucket": "커버드콜", "risk_group": None}, "가짜토스B": {"bucket": "", "risk_group": None}}
+    items = [{**_items()[0], "pnl_pct": -5.0}, {**_items()[1], "pnl_pct": -30.0}]
+    s = sprint.compute_summary(cfg={**CFG, "unclassified_gate_pct": 1.0}, toss_items=[{k: i[k] for k in ("name", "value", "pnl_pct")} for i in items],
+                               toss_as_of=datetime(2026, 12, 7, 9, 0), isa_snapshot=SNAP, isa_holdings=[], mapping=mp, today=date(2026, 12, 7))
+    assert s["advice"]["suppressed"] is True
+    out = loss_tab.build_loss(summary=s, items=items, tabs=[], isa_holdings=[], mapping=mp)
+    assert {i["name"]: i["cleanup_rank"] for i in out["items"]}["가짜토스A"] == 1

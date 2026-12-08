@@ -1,0 +1,105 @@
+{
+ "_note": "서버(backend/services/sprint.py)와 화면(frontend/lib/sprint.ts)이 같은 입력에 같은 값을 내는지 보는 고정 예시 · 지어낸 값",
+ "months_to_goal": [
+  {
+   "current": 0,
+   "monthly": 0,
+   "annual_pct": 4,
+   "goal": 1000,
+   "months": null
+  },
+  {
+   "current": 20000000,
+   "monthly": 500000,
+   "annual_pct": 8,
+   "goal": 100000000,
+   "months": 94
+  },
+  {
+   "current": 5000000,
+   "monthly": 0,
+   "annual_pct": 12,
+   "goal": 100000000,
+   "months": 318
+  },
+  {
+   "current": 30000000,
+   "monthly": 1000000,
+   "annual_pct": 0,
+   "goal": 100000000,
+   "months": 70
+  },
+  {
+   "current": 100,
+   "monthly": 0,
+   "annual_pct": 12,
+   "goal": 109.9,
+   "months": 10
+  },
+  {
+   "current": 100,
+   "monthly": 0,
+   "annual_pct": 12,
+   "goal": 110.0,
+   "months": 11
+  },
+  {
+   "current": 0,
+   "monthly": 100,
+   "annual_pct": 0,
+   "goal": 1030,
+   "months": 11
+  }
+ ],
+ "required_monthly": [
+  {
+   "current": 20000000,
+   "goal": 100000000,
+   "annual_pct": 0,
+   "months": 36,
+   "monthly": 2222223
+  },
+  {
+   "current": 20000000,
+   "goal": 100000000,
+   "annual_pct": 4,
+   "months": 60,
+   "monthly": 1143368
+  },
+  {
+   "current": 20000000,
+   "goal": 100000000,
+   "annual_pct": 8,
+   "months": 120,
+   "monthly": 315458
+  },
+  {
+   "current": 20000000,
+   "goal": 100000000,
+   "annual_pct": 12,
+   "months": 36,
+   "monthly": 1684887
+  },
+  {
+   "current": 1000,
+   "goal": 2000,
+   "annual_pct": 0,
+   "months": 10,
+   "monthly": 100
+  },
+  {
+   "current": 1000,
+   "goal": 2000,
+   "annual_pct": 12,
+   "months": 12,
+   "monthly": 70
+  },
+  {
+   "current": 150000000,
+   "goal": 100000000,
+   "annual_pct": 8,
+   "months": 60,
+   "monthly": 0
+  }
+ ]
+}

@@ -88,11 +88,13 @@ def test_verify_blank_cells_fail():
 def test_months_to_goal():
     assert sprint.months_to_goal(0, 100, 0, 1000) == 10            # 이자 없이 매달 100 → 10개월
     assert sprint.months_to_goal(0, 100, 0, 1030) == 11
-    assert sprint.months_to_goal(0, 100, 12, 1030) == 10           # 이자가 붙으면 더 빠르다
+    assert sprint.months_to_goal(0, 100, 12, 1030) == 10           # 이자가 붙으면 더 빠르다 (월 수익률 = 연 실효에서 환산)
     assert sprint.months_to_goal(1000, 0, 0, 1000) == 0            # 이미 도달
     assert sprint.months_to_goal(0, 0, 0, 1000) is None            # 모으지 않으면 닿지 않음
-    # 월 복리 (연 12% ÷ 12 = 월 1%) · 지금 100 · 매달 0 → 목표 110.46 은 10개월째 처음 넘음
-    assert sprint.months_to_goal(100, 0, 12, 110.46) == 10
+    # 연 실효 12% = 월 (1.12)^(1/12) − 1 · 지금 100 · 매달 0 → 10개월 뒤 109.91 · 11개월 뒤 110.96
+    assert sprint.months_to_goal(100, 0, 12, 109.9) == 10
+    assert sprint.months_to_goal(100, 0, 12, 110.0) == 11
+    assert sprint.months_to_goal(100, 0, 12, 112.0) == 12          # 12개월이면 정확히 연 12%
 
 
 def test_add_months_and_projection_rows_carry_basis():
@@ -140,7 +142,7 @@ def test_advice_is_fixed_rule_text_without_order_buttons():
     w = [{"bucket": "미국 대형 성장 지수", "pct": 55.0}, {"bucket": "현금", "pct": 0.0}]
     a = sprint.build_advice(w, CFG["target_weights"], has_unclassified=True)
     by = {x["bucket"]: x for x in a["lines"]}
-    assert by["미국 대형 성장 지수"]["diff_pct"] == 15.0 and "줄이십시오" in by["미국 대형 성장 지수"]["text"]
+    assert by["미국 대형 성장 지수"]["diff_pct"] == 15.0 and "줄이는 쪽" in by["미국 대형 성장 지수"]["text"]
     assert by["현금"]["diff_pct"] is None
     assert "AI 검토 의견" in a["head"] and "투자자문사의 의견이 아님" in a["head"] and "추정 · 보장 아님" in a["head"]
     assert "겹치는 종목" in a["order"] and "4주" in a["order"]
@@ -500,6 +502,7 @@ def test_toss_failure_withholds_progress_projection_weights_advice_and_weekly_pc
     assert s["partial"] is True and s["progress"]["pct"] is None
     assert s["projection"] == [] and s["weights"] == [] and s["rules"]["violations"] == []
     assert s["advice"]["lines"] == [] and s["advice"]["extra"]
+    assert s["advice"]["new_money_note"] is None   # 조회 실패 때 「매달 넣을 돈 …」 문구를 내지 않음 (Fable 1206-01k 권고 4)
     assert "토스" in s["progress"]["as_of"] and "ISA" in s["progress"]["as_of"]   # 두 원천 시각을 모두 보임
     _, body, alerts = sprint.weekly_message(s)
     assert "토스 보유 조회 실패" in alerts and "진척 계산 보류" in body and "%" not in body
@@ -535,8 +538,13 @@ def test_weights_and_rules_denominator_excludes_cash_but_total_includes_it():
     a = sprint.compute_summary(**kw, toss_cash=None)
     b = sprint.compute_summary(**kw, toss_cash=5_000_000.0)
     assert b["total"] == a["total"] + 5_000_000.0                       # 진척 합계에는 현금이 들어간다
-    assert b["weights"] == a["weights"] and b["rules"] == a["rules"]     # 비중 · 규칙은 현금과 무관
-    assert b["advice"] == a["advice"]
+    # 1206-01 · 분모 = 보유 평가 + 토스 현금(조회 성공 때) → 현금이 있으면 모든 비중이 낮아지고 현금 줄이 생긴다
+    assert a["weights_basis"]["includes_cash"] is False and b["weights_basis"]["includes_cash"] is True
+    assert a["weights_basis"]["value"] == 4_500_000.0 and b["weights_basis"]["value"] == 9_500_000.0
+    bw = {w["bucket"]: w["pct"] for w in b["weights"]}
+    aw = {w["bucket"]: w["pct"] for w in a["weights"]}
+    assert bw["현금"] == round(5_000_000 / 9_500_000 * 100, 2) and "현금" not in aw
+    assert bw["미국 대형 성장 지수"] < aw["미국 대형 성장 지수"]
 
 
 def test_toss_account_line_parts_add_up_to_progress_total():
@@ -578,3 +586,133 @@ def test_summary_returns_isa_holding_rows_with_bucket():
     none = sprint.compute_summary(cfg=CFG, toss_items=None, toss_as_of=None, isa_snapshot=None, isa_holdings=[],
                                   mapping=MAP, today=date(2026, 12, 6))
     assert none["isa_holdings"] == []
+
+
+# ─── 1206-01 ㉡ ① 고도화 (지어낸 값만) ─────────────────────────────────────────
+
+import json as _json
+import math as _math
+
+EXAMPLES = _json.loads((Path(sprint.__file__).resolve().parents[2] / "frontend/lib/sprint-examples.json").read_text(encoding="utf-8"))
+
+
+def test_formula_examples_match_server_and_roundtrip():
+    """화면 TS 식(frontend/lib/sprint.ts)도 이 같은 JSON 으로 값을 맞춘다 (monthsToGoal · requiredMonthly)."""
+    for e in EXAMPLES["months_to_goal"]:
+        assert sprint.months_to_goal(e["current"], e["monthly"], e["annual_pct"], e["goal"]) == e["months"]
+    for e in EXAMPLES["required_monthly"]:
+        assert sprint.required_monthly(e["current"], e["goal"], e["annual_pct"], e["months"]) == e["monthly"]
+        if e["monthly"] > 0:   # 역산 · 정산 왕복: 그 금액이면 닿고, 1원 적으면 안 닿는다
+            assert sprint.months_to_goal(e["current"], e["monthly"], e["annual_pct"], e["goal"]) <= e["months"]
+            assert (sprint.months_to_goal(e["current"], e["monthly"] - 1, e["annual_pct"], e["goal"]) or 10**6) > e["months"]
+
+
+def test_required_monthly_zero_rate_and_already_reached():
+    assert sprint.required_monthly(1000, 2000, 0, 10) == 100
+    assert sprint.required_monthly(3000, 2000, 8, 12) == 0
+    r = sprint.build_required_monthly(1_000.0, 100_000.0, [4.0, 8.0], "기준")
+    assert {x["rate_pct"] for x in r["rows"]} == {0.0, 4.0, 8.0} and {x["years"] for x in r["rows"]} == {3, 5, 10}
+    assert "추정" in r["note"] and "연 실효" in r["formula"]
+
+
+def _w(**pcts):
+    return [{"bucket": k.replace("_", " "), "pct": v} for k, v in pcts.items()]
+
+
+def test_advice_gate_suppresses_all_lines_at_or_above_threshold():
+    a = sprint.build_advice([{"bucket": sprint.UNCLASSIFIED, "pct": 10.0}, {"bucket": "미국 대형 성장 지수", "pct": 40.0}],
+                            CFG["target_weights"], True, gate_pct=10.0)
+    assert a["suppressed"] is True and a["lines"] == [] and "표를 먼저 채우십시오" in a["extra"][0]
+
+
+def test_advice_below_gate_hides_under_lines_the_unclassified_could_fill_and_adds_uncertainty():
+    w = [{"bucket": sprint.UNCLASSIFIED, "pct": 5.0}, {"bucket": "미국 대형 성장 지수", "pct": 38.0},
+         {"bucket": "미국 전체 지수", "pct": 20.0}, {"bucket": "국내 대표지수", "pct": 30.0}, {"bucket": "단기채", "pct": 2.0}]
+    a = sprint.build_advice(w, CFG["target_weights"], True, gate_pct=10.0)
+    by = {x["bucket"]: x for x in a["lines"]}
+    assert a["suppressed"] is False and "미국 대형 성장 지수" not in by            # 부족 2%p ≤ 미분류 5%
+    assert "단기채" in by and "적습니다" in by["단기채"]["text"]                     # 부족 8%p > 5%
+    assert a["withheld"] >= 1
+    assert all("최대 5.0%p 달라질 수 있음" in x["text"] for x in a["lines"] if x["kind"] != "cash")
+
+
+def test_advice_monthly_zero_says_move_not_new_money_and_off_target_line():
+    w = [{"bucket": "미국 대형 성장 지수", "pct": 50.0}, {"bucket": "가상 목표밖 묶음", "pct": 30.0}, {"bucket": "단기채", "pct": 10.0}]
+    a0 = sprint.build_advice(w, CFG["target_weights"], False, monthly=0.0)
+    assert "새로 넣을 돈" not in str(a0["lines"]) and "옮기는 쪽" in a0["new_money_note"] and "세금 계산 안 함" in a0["new_money_note"]
+    off = [x for x in a0["lines"] if x["kind"] == "off_target"]
+    assert len(off) == 1 and off[0]["diff_pct"] == 30.0 and "목표에 없는 묶음 30.0%" in off[0]["text"] and "줄이는 쪽" in off[0]["text"]
+    a1 = sprint.build_advice(w, CFG["target_weights"], False, monthly=100_000.0)
+    assert "새로 넣을 돈은 이 묶음에 먼저" in str(a1["lines"]) and "새로 넣을 돈" in a1["new_money_note"]
+
+
+def test_off_target_is_computed_from_target_table_and_bucket_list_is_generic():
+    assert sprint.is_off_target("커버드콜", CFG["target_weights"]) and not sprint.is_off_target("단기채", CFG["target_weights"])
+    assert sprint.is_off_target("단기채", {**CFG["target_weights"], "단기채": 0.0})
+    assert not sprint.is_off_target(sprint.UNCLASSIFIED, {}) and not sprint.is_off_target("현금", {})
+    sel = sprint.selectable_buckets(CFG["target_weights"])
+    assert sel[-1] == sprint.UNCLASSIFIED and len(set(sel)) == len(sel) and "기타" in sel and "리츠" in sel
+
+
+def _kw(**over):
+    base = dict(cfg=CFG, toss_items=[{"name": "가짜토스A", "value": 600_000.0, "pnl_pct": 5.0}],
+                toss_as_of=datetime(2026, 12, 6, 20, 0), isa_snapshot=_snap(datetime(2026, 12, 5)),
+                isa_holdings=[{"name": "가짜지수A", "value": 3_900_000.0, "pnl": 300_000.0}], mapping=MAP, today=date(2026, 12, 6))
+    base.update(over)
+    return base
+
+
+def test_summary_basis_unclassified_gate_and_new_fields():
+    s = sprint.compute_summary(**_kw(), toss_cash=500_000.0)
+    assert s["weights_basis"]["value"] == 5_000_000.0 and s["weights_basis"]["includes_cash"] is True
+    assert "토스 현금만" in s["weights_basis"]["cash_note"] and "ISA 예수금 빠짐" in s["weights_basis"]["cash_note"]
+    assert s["unclassified_pct"] == 12.0 and s["unclassified_gate"] == {"gate_pct": 10.0, "suppressed": True}
+    assert s["advice"]["suppressed"] is True and s["advice"]["lines"] == []
+    assert all("분모: 보유 평가 + 토스 주문 가능 현금" in v["detail"] for v in s["rules"]["violations"] if v["rule"] in ("single", "bucket"))
+    s2 = sprint.compute_summary(**_kw(cfg={**CFG, "unclassified_gate_pct": 20.0}), toss_cash=500_000.0)
+    assert s2["unclassified_gate"]["suppressed"] is False and s2["advice"]["lines"]
+    cash_line = next(x for x in s2["advice"]["lines"] if x["bucket"] == "현금")
+    assert cash_line["kind"] == "cash" and cash_line["current_pct"] == 10.0 and "ISA 예수금 빠짐" in cash_line["text"]
+    f = sprint.compute_summary(**_kw(), toss_cash=None)
+    assert f["weights_basis"]["includes_cash"] is False and f["weights_basis"]["value"] == 4_500_000.0
+    assert "현금" not in {w["bucket"] for w in f["weights"]}      # 현금 조회 실패면 현금 줄 · 「적습니다」 줄을 내지 않는다
+    assert [x["rate_pct"] for x in s["required_monthly"]["rows"][:2]] == [0.0, 4.0]
+
+
+def test_concentration_and_isa_vs_paid():
+    pos = [{"name": n, "value": v} for n, v in (("가짜지수A", 50.0), ("가짜지수B", 30.0), ("가짜채권", 10.0), ("가짜채권", 10.0))]
+    c = sprint.build_concentration(pos, MAP, 100.0)
+    assert c["top1_pct"] == 50.0 and c["top5_pct"] == 100.0 and c["risk_groups_pending"] is False
+    assert {g["group"]: g["pct"] for g in c["risk_groups"]} == {"미국 주식": 80.0, "채권": 20.0}
+    pend = sprint.build_concentration(pos + [{"name": "모르는종목", "value": 10.0}], MAP, 110.0)
+    assert pend["risk_groups"] is None and pend["risk_groups_pending"] is True and "보류" in pend["pending_note"]
+    s = sprint.compute_summary(**_kw(), toss_cash=None)
+    v = s["isa_vs_paid"]
+    assert v["diff"] == 3_900_000.0 - 7_000_000.0 and "손익이 아닌" in v["note"] and "예수금 빠짐" in v["note"]
+    assert "손익" not in v["label"]
+
+
+def test_new_fields_not_in_weekly_body():
+    s = sprint.compute_summary(**_kw(), toss_cash=500_000.0)
+    _, body, _ = sprint.weekly_message(s)
+    for bad in ("3,900,000", "3900000", "7000000", "집중", "필요한 매달", "분모"):
+        assert bad not in body
+
+
+@pytest.mark.asyncio
+async def test_bucket_name_not_in_list_is_rejected_and_generic_accepted(client):
+    r = await client.put("/api/v1/account/sprint/buckets", headers=H, json={"rows": [{"name": "가짜지수A", "bucket": "오타 묶음"}]})
+    assert r.status_code == 422 and r.json()["detail"]["invalid"] == ["오타 묶음"]
+    r = await client.put("/api/v1/account/sprint/buckets", headers=H, json={"rows": [{"name": "가짜지수A", "bucket": "커버드콜"}]})
+    assert r.status_code == 200
+    b = (await client.get("/api/v1/account/sprint/buckets", headers=H)).json()
+    assert "커버드콜" in b["buckets"] and "리츠" in b["generic_buckets"]
+
+
+@pytest.mark.asyncio
+async def test_gate_setting_is_editable_and_validated(client):
+    assert (await client.put("/api/v1/account/sprint/settings", json={"unclassified_gate_pct": 15}, headers=H)).json()["unclassified_gate_pct"] == 15
+    assert (await client.put("/api/v1/account/sprint/settings", json={"unclassified_gate_pct": 0}, headers=H)).status_code == 422
+    assert (await client.put("/api/v1/account/sprint/settings", json={"unclassified_gate_pct": 101}, headers=H)).status_code == 422
+    s = (await client.get("/api/v1/account/sprint/summary", headers=H)).json()
+    assert s["settings"]["unclassified_gate_pct"] == 15 and s["settings"]["rates_pct"] == [4.0, 8.0, 12.0]
