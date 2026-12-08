@@ -15,7 +15,7 @@ export function SprintHeadline({ s, onRetry, onIsa }: { s: SprintSummary; onRetr
       window.location.href = "/account?view=isa";
       return;
     }
-    const id = h.action.target === "buckets" ? "sprint-buckets" : "sprint-weights";
+    const id = h.action.target === "buckets" ? "sprint-buckets" : h.action.target === "checks" ? "sprint-checks" : "sprint-weights";
     const el = document.getElementById(id);
     if (el instanceof HTMLDetailsElement) el.open = true;
     el?.scrollIntoView({ behavior: "smooth", block: "start" });

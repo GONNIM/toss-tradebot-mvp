@@ -13,7 +13,7 @@ function rowsOf(s: SprintSummary): Row[] {
     const target = s.settings.target_weights[b] ?? 0;
     const current = cur.get(b) ?? 0;
     return { bucket: b, current, target, diff: current - target, off: target <= 0 && b !== "현금", cash: b === "현금" };
-  }).filter((r) => r.current > 0 || r.target > 0).sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
+  }).filter((r) => (r.current > 0 || r.target > 0) && !(r.cash && !s.weights_basis.includes_cash)).sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
 }
 
 function Bar({ r, note }: { r: Row; note?: string }) {

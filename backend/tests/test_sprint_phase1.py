@@ -502,6 +502,7 @@ def test_toss_failure_withholds_progress_projection_weights_advice_and_weekly_pc
     assert s["partial"] is True and s["progress"]["pct"] is None
     assert s["projection"] == [] and s["weights"] == [] and s["rules"]["violations"] == []
     assert s["advice"]["lines"] == [] and s["advice"]["extra"]
+    assert s["advice"]["new_money_note"] is None   # 조회 실패 때 「매달 넣을 돈 …」 문구를 내지 않음 (Fable 1206-01k 권고 4)
     assert "토스" in s["progress"]["as_of"] and "ISA" in s["progress"]["as_of"]   # 두 원천 시각을 모두 보임
     _, body, alerts = sprint.weekly_message(s)
     assert "토스 보유 조회 실패" in alerts and "진척 계산 보류" in body and "%" not in body

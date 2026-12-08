@@ -185,7 +185,7 @@ export function spanText(months: number | null): string {
 
 export const HEADLINE_ORDER = ["toss_fail", "stale_capture", "violation", "unclassified", "bucket_diff", "clear"] as const;
 export type HeadlineKind = (typeof HEADLINE_ORDER)[number];
-export interface Headline { kind: HeadlineKind; tone: "warn" | "primary" | "muted"; title: string; detail: string; action?: { label: string; target: "retry" | "isa" | "buckets" | "weights" } }
+export interface Headline { kind: HeadlineKind; tone: "warn" | "primary" | "muted"; title: string; detail: string; action?: { label: string; target: "retry" | "isa" | "buckets" | "weights" | "checks" } }
 
 export function pickHeadline(s: SprintSummary): Headline {
   if (s.partial) {
@@ -202,7 +202,7 @@ export function pickHeadline(s: SprintSummary): Headline {
   }
   const v = s.rules.violations[0];
   if (v) {
-    return { kind: "violation", tone: "warn", title: v.title, detail: v.detail, action: { label: "점검 목록 보기", target: "weights" } };
+    return { kind: "violation", tone: "warn", title: v.title, detail: v.detail, action: { label: "점검 목록 보기", target: "checks" } };
   }
   if (s.unclassified.length > 0) {
     return {

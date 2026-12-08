@@ -446,7 +446,7 @@ def compute_summary(*, cfg: dict, toss_items: Optional[list[dict]], toss_as_of: 
         advice = build_advice(weights, target, has_unclassified, unclassified_pct=unclassified_pct, gate_pct=gate, monthly=monthly,
                               basis_name=basis_name, cash_ok=includes_cash)
     else:
-        advice = {**build_advice([], {}, False), "extra": [TOSS_FAIL_NOTE]}
+        advice = {**build_advice([], {}, False), "extra": [TOSS_FAIL_NOTE], "new_money_note": None}
     isa_paid = isa_snapshot.get("paid_total") if isa_snapshot else None
     return {
         "goal_amount": goal, "monthly_plan": monthly,
