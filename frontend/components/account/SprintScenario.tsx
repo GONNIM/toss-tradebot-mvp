@@ -33,6 +33,12 @@ export function SprintScenario({ s }: { s: SprintSummary }) {
     return { ...p, band: [Math.min(...vals), Math.max(...vals)] as [number, number] };
   });
   const goalEok = s.goal_amount;
+  // 세로축: 목표 금액을 5칸으로 나눈 고른 눈금 · 가장 높은 선까지 덮음 (1206-01 Aside 7차 · 0.9억 빠짐)
+  const dataMax = Math.max(goalEok * 1.1, ...data.map((p) => p.band[1]));
+  let yStep = goalEok > 0 ? goalEok / 5 : Math.max(dataMax / 5, 1);
+  while (dataMax / yStep > 8) yStep *= 2;
+  const yTop = Math.ceil(dataMax / yStep) * yStep;
+  const yTicks = Array.from({ length: Math.round(yTop / yStep) + 1 }, (_, i) => i * yStep);
   const saved = s.monthly_plan;
   const rows = s.required_monthly.rows;
   const yearsList = Array.from(new Set(rows.map((r) => r.years)));
@@ -47,7 +53,7 @@ export function SprintScenario({ s }: { s: SprintSummary }) {
           <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid stroke="hsl(var(--border))" vertical={false} />
             <XAxis dataKey="year" tick={{ fontSize: 12 }} tickFormatter={(v) => `${v}년`} interval={2} />
-            <YAxis tick={{ fontSize: 12 }} width={44} domain={[0, Math.max(goalEok * 1.1, 1)]} tickFormatter={(v) => `${Math.round(v / 10000_0000 * 10) / 10}억`} />
+            <YAxis tick={{ fontSize: 12 }} width={44} domain={[0, yTop]} ticks={yTicks} interval={0} tickFormatter={(v) => `${Math.round(v / 10000_0000 * 10) / 10}억`} />
             <Area dataKey="band" stroke="none" fill="hsl(var(--primary))" fillOpacity={0.1} isAnimationActive={false} />
             {rates.map((r, i) => (
               <Line key={r} dataKey={`r${r}`} stroke={COLORS[Math.min(i, COLORS.length - 1)]} dot={false} strokeWidth={r === 8 ? 2.5 : 1.5}
